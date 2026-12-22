@@ -34,3 +34,8 @@ __pycache__/
 .ipynb_checkpoints/
 .venv/
 *.egg-info/
+
+# --- demo videos (downloaded by examples/fetch_sample.sh, licence in SOURCES.md) ---
+examples/*.webm
+examples/*.mp4
+examples/*.ogv

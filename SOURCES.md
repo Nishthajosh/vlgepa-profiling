@@ -52,6 +52,12 @@ All other cluster packages: same pinned versions as the laptop, listed in `requi
 | meta-llama/Llama-3.2-1B | model (gated) | https://huggingface.co/meta-llama/Llama-3.2-1B | to be pinned in Phase 4 | Llama 3.2 Community License (weights must not be redistributed) | Predictor (last 8 layers) + matched generative baseline | Access OK (approved 2026-12-22) |
 | google/embeddinggemma-300m | model (gated) | https://huggingface.co/google/embeddinggemma-300m | to be pinned in Phase 5 | Gemma Terms of Use | Y-encoder | Access OK (approved 2026-12-22) |
 
+## Datasets / media
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| "Hybrid picking chitarra - guitar hybrid picking.webm" by **Elenaf** | video (demo clip, 19.3 s, 480×360, 30 fps, 1,100,867 bytes) | https://commons.wikimedia.org/wiki/File:Hybrid_picking_chitarra_-_guitar_hybrid_picking.webm (file: https://upload.wikimedia.org/wikipedia/commons/9/9d/Hybrid_picking_chitarra_-_guitar_hybrid_picking.webm) | uploaded 2013-05-14; SHA-1 `dbe77d154e7ec360128b6863bba798947eae48a8` (verified by `examples/fetch_sample.sh`) | **CC BY-SA 3.0** (https://creativecommons.org/licenses/by-sa/3.0) | Real-video demo for `scripts/infer.py` / `cluster/infer.sbatch`. Only read, never modified or redistributed; not stored in git (downloaded on demand). |
+
 ## Papers / references
 
 | Name | Type | Exact source | Version | License | Why we use it |

@@ -207,3 +207,25 @@ sbatch scripts `cd "${VLJEPA_PROJECT_DIR:-$SLURM_SUBMIT_DIR}"` and launch Python
 the reserved cores); `CUDA_VISIBLE_DEVICES` left untouched. Why: without it PyTorch would start one thread per
 visible core (64) on the 8 reserved cores → oversubscription and noisier CPU-side timing (tokenisation, kernel
 launch). `record_node.sh` and every CSV row now record reserved CPUs, OMP threads, torch threads, usable cores.
+
+---
+
+## Real-video inference (2026-12-22)
+
+User chose option c (public Creative Commons clip) and approved clip #1: "Hybrid picking chitarra - guitar
+hybrid picking.webm" by Elenaf, CC BY-SA 3.0, Wikimedia Commons (SHA-1 dbe77d15…; details in SOURCES.md).
+Downloaded on demand by `examples/fetch_sample.sh` (SHA-1 verified); not stored in git.
+
+Added `data/video.py` (PyAV decode → T evenly spaced frames → short edge 292 → centre crop 256 → ImageNet
+mean/std, values read from V-JEPA 2's `video_preprocessor_config.json`), `scripts/infer.py` (classify / embed /
+decode on a real video, optional per-stage timing), `cluster/infer.sbatch` (modelled on the user's reference:
+args after the script name replace defaults, site settings at submission, HF offline, srun, threads from
+SLURM_CPUS_PER_TASK), `tests/test_video.py` (loader tests on a tiny video generated inside the test; demo clip
+test when present).
+
+Checks (CPU): `pytest tests/test_video.py`: 6 passed — demo clip 579 frames @ 30 fps, 480×360, 19.3 s →
+(1, 8, 3, 256, 256). Two first-run failures were test-expectation bugs (wrong expected index list; synthetic
+square outside the centre crop), fixed in the tests.
+`infer.py --mode classify` on the clip (CPU, correctness only): runs end-to-end; ranking cooking > playing guitar >
+train > basketball with cosines 0.0157 … 0.0002 — i.e. random, as expected with untrained projections (random
+1536-d vectors are near-orthogonal).

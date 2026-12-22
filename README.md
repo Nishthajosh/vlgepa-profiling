@@ -450,9 +450,11 @@ counters are currently admin-only on the cluster.
 
 ```
 models/        encoder.py · predictor.py · y_encoder.py · decoder.py · pipeline.py · common.py (model IDs + pinned revisions)
+data/          video.py — real video → [1, T, 3, 256, 256] (V-JEPA 2 preprocessing)
+examples/      fetch_sample.sh — downloads the CC BY-SA demo clip (video itself not in git)
 baseline/      generative.py — matched token-generating baseline
 profiling/     timer.py · memory.py · energy.py · env_info.py · run_config.py (single measurement code path)
-scripts/       profile_once.py (one config, table) · run_experiment.py (sweep → CSV)
+scripts/       profile_once.py (one config, table) · run_experiment.py (sweep → CSV) · infer.py (real video)
 configs/       experiments.yaml (sweep grid + pilot)
 cluster/       SLURM scripts for the GPU cluster (setup, model download, tests, pilot) + README
 tests/         per-component tests (GPU-only tests auto-skip on CPU)
@@ -467,6 +469,15 @@ $conda = "D:\miniconda3\Scripts\conda.exe"
 & $conda run -n vljepa python -m pytest -v                   # all tests (loads models; slow on CPU)
 & $conda run -n vljepa python scripts/profile_once.py --device cpu --frames 8 --repeats 3 --warmup 1
 ```
+
+**Real video (demo clip from Wikimedia Commons, CC BY-SA 3.0 — see SOURCES.md)**
+```bash
+bash examples/fetch_sample.sh          # downloads + verifies examples/sample.webm (not in git)
+python scripts/infer.py --mode classify --video examples/sample.webm \
+       --candidates "playing guitar" "cooking" "a train arriving" --timing
+```
+`data/video.py` uses V-JEPA 2's own preprocessing (short edge 292 → centre crop 256 → ImageNet mean/std),
+sampling T frames evenly over the clip. Scores are not meaningful (untrained projections; see §9 A2).
 
 **GPU cluster (SLURM, L40S)** — see [cluster/README.md](cluster/README.md)
 ```bash

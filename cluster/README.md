@@ -28,6 +28,19 @@ vljepa-cache/       HF/pip/torch caches (cluster/setup_env.sh)
 
 Never run model code on the login node (no GPU, shared by everyone).
 
+## Real-video inference (optional demo)
+
+```bash
+bash examples/fetch_sample.sh                       # login node (needs internet), ~1 MB, SHA-1 verified
+sbatch cluster/infer.sbatch                         # default: classify the sample clip, with timing
+sbatch cluster/infer.sbatch --mode classify --video examples/sample.webm \
+       --candidates "playing guitar" "cooking" "a train arriving" --timing
+sbatch cluster/infer.sbatch --mode decode --query "Describe the video." --frames 16
+cat results/logs/infer-vljepa-infer-<jobid>.out
+```
+Projection layers are untrained, so scores/text are NOT meaningful; this shows the pipeline running on real
+footage and what each stage costs.
+
 ## How resources are requested (sbatch)
 
 - `#SBATCH` lines in each script are defaults; flags given at submission override them, e.g.
