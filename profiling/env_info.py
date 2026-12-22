@@ -1,4 +1,5 @@
 """Hardware/software fingerprint recorded with every result row (reproducibility)."""
+import os
 import platform
 
 import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.16.0+cpu
@@ -20,6 +21,9 @@ def env_info(device: torch.device | str = "cpu") -> dict:
         "cudnn": torch.backends.cudnn.version() if torch.backends.cudnn.is_available() else None,
         "gpu_name": None,
         "driver_version": None,
+        "gpu_uuid": None,
+        "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+        "node": os.environ.get("SLURMD_NODENAME"),
         "measurement_validity": "correctness_only (CPU)" if device.type == "cpu" else "gpu_measurement",
     }
     if device.type == "cuda":

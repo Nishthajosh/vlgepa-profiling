@@ -114,6 +114,15 @@ def test_cuda_peak_memory():
 
 
 @pytest.mark.gpu
+def test_energy_meter_watches_our_gpu():
+    """The NVML handle must be the GPU PyTorch uses (UUID match), not 'NVML index 0'."""
+    em = EnergyMeter(0)
+    assert em.available
+    torch_uuid = str(torch.cuda.get_device_properties(0).uuid)
+    assert em.gpu_uuid.replace("GPU-", "") == torch_uuid.replace("GPU-", "")
+
+
+@pytest.mark.gpu
 def test_energy_on_gpu():
     a = torch.randn(4096, 4096, device="cuda")
     with EnergyMeter() as em:

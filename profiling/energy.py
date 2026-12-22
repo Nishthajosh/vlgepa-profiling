@@ -20,6 +20,28 @@ try:
 except ImportError:  # pragma: no cover
     pynvml = None
 
+import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.16.0+cpu (cluster: 2.14.1+cu126)
+
+
+def _dec(x):
+    return x.decode() if isinstance(x, bytes) else x
+
+
+def nvml_handle_for_torch_device(device_index: int = 0):
+    """NVML handle of the GPU that PyTorch calls cuda:<device_index>.
+
+    Why not nvmlDeviceGetHandleByIndex(device_index)? Under SLURM, CUDA_VISIBLE_DEVICES renumbers
+    the GPUs for PyTorch (our GPU is always cuda:0), but NVML may still number ALL GPUs of the node.
+    NVML index 0 could then be ANOTHER USER'S GPU. The GPU UUID is the same in both libraries, so
+    we match on it.
+    """
+    pynvml.nvmlInit()
+    if torch.cuda.is_available():
+        uuid = str(torch.cuda.get_device_properties(device_index).uuid)
+        uuid = uuid if uuid.startswith("GPU-") else "GPU-" + uuid
+        return pynvml.nvmlDeviceGetHandleByUUID(uuid)
+    return pynvml.nvmlDeviceGetHandleByIndex(device_index)
+
 
 class EnergyMeter:
     def __init__(self, device_index: int = 0, interval_s: float = 0.01, force_method: str | None = None):
@@ -30,8 +52,8 @@ class EnergyMeter:
             self.reason = "pynvml not installed"
             return
         try:
-            pynvml.nvmlInit()
-            self.handle = pynvml.nvmlDeviceGetHandleByIndex(device_index)
+            self.handle = nvml_handle_for_torch_device(device_index)
+            self.gpu_uuid = _dec(pynvml.nvmlDeviceGetUUID(self.handle))
         except Exception as e:  # no NVIDIA driver / GPU
             self.reason = f"NVML unavailable: {type(e).__name__}: {e}"
             return
@@ -78,20 +100,20 @@ class EnergyMeter:
             s = self._samples
             joules = sum((t1 - t0) * (p0 + p1) / 2 for (t0, p0), (t1, p1) in zip(s, s[1:]))
         self.result = {"energy_method": self.method, "energy_j": joules,
-                       "avg_power_w": joules / dt if dt > 0 else None, "energy_window_s": dt, "energy_note": ""}
+                       "avg_power_w": joules / dt if dt > 0 else None, "energy_window_s": dt, "energy_note": "",
+                       "energy_gpu_uuid": self.gpu_uuid}
         return False
 
 
 def gpu_info(device_index: int = 0) -> dict:
-    """GPU name and driver version via NVML (None values when unavailable)."""
+    """GPU name, driver version and UUID (of the GPU PyTorch uses) via NVML; None values when unavailable."""
+    empty = {"gpu_name": None, "driver_version": None, "gpu_uuid": None}
     if pynvml is None:
-        return {"gpu_name": None, "driver_version": None}
+        return empty
     try:
-        pynvml.nvmlInit()
-        h = pynvml.nvmlDeviceGetHandleByIndex(device_index)
-        name = pynvml.nvmlDeviceGetName(h)
-        drv = pynvml.nvmlSystemGetDriverVersion()
-        dec = lambda x: x.decode() if isinstance(x, bytes) else x
-        return {"gpu_name": dec(name), "driver_version": dec(drv)}
+        h = nvml_handle_for_torch_device(device_index)
+        return {"gpu_name": _dec(pynvml.nvmlDeviceGetName(h)),
+                "driver_version": _dec(pynvml.nvmlSystemGetDriverVersion()),
+                "gpu_uuid": _dec(pynvml.nvmlDeviceGetUUID(h))}
     except Exception:
-        return {"gpu_name": None, "driver_version": None}
+        return empty
