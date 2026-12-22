@@ -65,3 +65,19 @@ Checks: `git check-ignore` confirms `results/raw/*.csv`, `*.safetensors`, `.env`
 
 Deviation: narrowed the planned `*token*` ignore rule to `token`, `stored_tokens`, `*.token`, `hf_token*` so source
 files with "token" in the name (e.g. tokenizer tests) are not silently ignored.
+
+---
+
+## Phase 3 — X-encoder (2026-12-22)
+
+Model: `facebook/vjepa2-vitl-fpc64-256` @ `b3c1679b7c34d3255ef3547f27c7b226aefab26f` (MIT), 1.30 GB, in `D:\vljepa-cache`.
+`models/encoder.py` keeps only `VJEPA2Model.encoder` (V-JEPA 2's own pre-training predictor is deleted so timings
+contain only the X-encoder). Source read: transformers 5.27.1 `models/vjepa2/modeling_vjepa2.py`
+(Conv3d patch embedding kernel=stride=(2,16,16), lines 84-116; 3-D RoPE from token index, lines 225-290).
+
+Checks (CPU, bf16, correctness only) — `pytest tests/test_encoder.py`: 4 passed (20 min on CPU)
+- 8 frames  -> output (1, 1024, 1024); formula (8/2)*256 = 1024  ✅ matches
+- 16 frames -> output (1, 2048, 1024); formula (16/2)*256 = 2048 ✅ matches
+- Parameters: 303,885,312 (303.9M); paper: 304M ✅
+
+Note: bf16 on this CPU (i5-1135G7, no native bf16) is slow; irrelevant on GPU.

@@ -1,1 +1,37 @@
-# Sweep definition. Filled in Phase 8.
+# Experiment definition for scripts/run_experiment.py
+#
+# Every combination of the lists under a system's `grid` is one configuration -> one CSV row.
+# Out-of-memory configurations are recorded with status=OOM, not skipped silently.
+
+defaults:
+  dtype: bf16
+  warmup: 5            # untimed runs before measuring
+  repeats: 100         # timed runs per configuration
+  max_new_tokens: 16   # tokens per decode (VL-JEPA decoder stand-in) / per answer (baseline)
+  task: embed          # embed | classify
+  num_labels: 16       # for task=classify
+  visual_tokens_mode: all   # all | pooled:K  (UNCONFIRMED in paper; default = all tokens)
+
+sweep:
+  vljepa:
+    grid:
+      frames: [8, 16, 32, 64]
+      batch: [1, 2, 4, 8, 16, 32]
+      queries: [1, 2, 4, 8]
+      decode_rate: [0.0, 0.35, 1.0]
+  baseline:
+    grid:
+      frames: [8, 16, 32, 64]
+      batch: [1, 2, 4, 8, 16, 32]
+      queries: [1, 2, 4, 8]
+      max_new_tokens: [16]
+
+# Small pilot: proves the runner + CSV work. On CPU this is a CORRECTNESS check only.
+pilot:
+  warmup: 1
+  repeats: 3
+  configs:
+    - {system: vljepa,   frames: 8, batch: 1, queries: 1, decode_rate: 0.0,  max_new_tokens: 8}
+    - {system: vljepa,   frames: 8, batch: 1, queries: 2, decode_rate: 1.0,  max_new_tokens: 8}
+    - {system: vljepa,   frames: 8, batch: 1, queries: 1, decode_rate: 0.0,  task: classify, num_labels: 8}
+    - {system: baseline, frames: 8, batch: 1, queries: 1, max_new_tokens: 8}

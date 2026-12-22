@@ -1,0 +1,123 @@
+"""Phase 7 tests: the measurement harness on tiny dummy workloads (no big models)."""
+import time
+
+import pytest  # source: PyPI "pytest", version 9.2.0
+import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.16.0+cpu
+
+from profiling.energy import EnergyMeter
+from profiling.env_info import env_info
+from profiling.memory import PeakMemory, module_bytes
+from profiling.timer import Stats, Timer
+
+
+def test_stats_math():
+    s = Stats.from_samples([float(i) for i in range(1, 101)])  # 1..100
+    assert s.n == 100 and s.median_ms == 50.5 and s.mean_ms == 50.5
+    assert s.p99_ms == 99.0  # nearest rank: ceil(0.99*100) = 99th value
+    assert s.min_ms == 1.0 and s.max_ms == 100.0
+
+
+def test_timer_measures_sleep():
+    t = Timer("cpu")
+    r = t.measure(lambda: time.sleep(0.02), warmup=1, repeats=5)
+    print(f"\nsleep(20ms) measured median: {r['end_to_end'].median_ms:.2f} ms")
+    assert 18 <= r["end_to_end"].median_ms <= 60  # OS sleep can overshoot, never undershoot much
+
+
+def test_warmup_is_excluded():
+    calls = {"n": 0}
+
+    def fn():
+        calls["n"] += 1
+        time.sleep(0.1 if calls["n"] <= 2 else 0.005)  # first 2 calls are slow (= warm-up)
+
+    r = Timer("cpu").measure(fn, warmup=2, repeats=5)
+    assert calls["n"] == 7
+    assert r["end_to_end"].n == 5
+    assert r["end_to_end"].max_ms < 80  # the slow warm-up calls are not in the stats
+
+
+def test_sections_and_selective_sections():
+    t = Timer("cpu")
+    model = torch.nn.Linear(256, 256)
+    x = torch.randn(64, 256)
+    calls = {"n": 0}
+
+    def fn():
+        calls["n"] += 1
+        with t.section("encoder"):
+            model(x)
+        if calls["n"] % 2 == 0:  # "decoder" runs only every second call
+            with t.section("decoder"):
+                time.sleep(0.01)
+
+    r = t.measure(fn, warmup=0, repeats=10)
+    assert r["encoder"].n == 10
+    assert r["decoder_when_run"].n == 5
+    assert r["decoder"].n == 10  # zero-padded -> mean = average cost per call
+    assert r["decoder"].mean_ms == pytest.approx(r["decoder_when_run"].mean_ms / 2, rel=1e-6)
+    assert r["end_to_end"].median_ms >= r["encoder"].median_ms
+
+
+def test_sections_disabled_outside_measure():
+    t = Timer("cpu")
+    with t.section("x"):
+        pass
+    assert t._pending == []
+
+
+def test_cpu_peak_memory_sees_allocation():
+    with PeakMemory("cpu", interval_s=0.001) as pm:
+        big = torch.ones(64 * 1024 * 1024 // 4 * 4, dtype=torch.float32)  # 256 MB
+        time.sleep(0.05)
+        del big
+    print(f"\nCPU peak increase: {pm.result['peak_increase_mb']:.0f} MB")
+    assert pm.result["mem_kind"] == "cpu_rss_sampled"
+    assert pm.result["peak_increase_mb"] > 150
+
+
+def test_module_bytes():
+    assert module_bytes(torch.nn.Linear(10, 10)) == (100 + 10) * 4
+
+
+def test_energy_unavailable_without_gpu():
+    if torch.cuda.is_available():
+        pytest.skip("GPU present; covered by test_energy_on_gpu")
+    with EnergyMeter() as em:
+        time.sleep(0.01)
+    assert em.available is False
+    assert em.result["energy_j"] is None  # never a fake zero
+    print(f"\nenergy note: {em.result['energy_note']}")
+
+
+def test_env_info_cpu():
+    info = env_info("cpu")
+    assert info["torch"] == torch.__version__
+    assert info["measurement_validity"].startswith("correctness_only")
+
+
+# ---------------- GPU-only (auto-skipped on the laptop) ----------------
+@pytest.mark.gpu
+def test_cuda_event_timer():
+    t = Timer("cuda")
+    a = torch.randn(2048, 2048, device="cuda")
+    r = t.measure(lambda: a @ a, warmup=3, repeats=20)
+    assert r["end_to_end"].median_ms > 0
+
+
+@pytest.mark.gpu
+def test_cuda_peak_memory():
+    with PeakMemory("cuda") as pm:
+        x = torch.empty(256 * 1024 * 1024, dtype=torch.uint8, device="cuda")
+        del x
+    assert pm.result["peak_increase_mb"] >= 255
+
+
+@pytest.mark.gpu
+def test_energy_on_gpu():
+    a = torch.randn(4096, 4096, device="cuda")
+    with EnergyMeter() as em:
+        for _ in range(200):
+            a @ a
+        torch.cuda.synchronize()
+    assert em.available and em.result["energy_j"] > 0
