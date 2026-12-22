@@ -81,3 +81,30 @@ Checks (CPU, bf16, correctness only) — `pytest tests/test_encoder.py`: 4 passe
 - Parameters: 303,885,312 (303.9M); paper: 304M ✅
 
 Note: bf16 on this CPU (i5-1135G7, no native bf16) is slow; irrelevant on GPU.
+
+---
+
+## Phase 4 — Predictor (2026-12-22)
+
+Model: `meta-llama/Llama-3.2-1B` @ `4e20de362430cd3b72f300e6b0f18e50e7166e08` (Llama 3.2 Community License), 2.48 GB.
+Kept: `embed_tokens`, layers 8–15 (last 8 of 16), final RMSNorm, rotary embedding. Added untrained
+Linear(1024→2048) for visual tokens and Linear(2048→1536) output. Mean-pool over non-padding tokens.
+
+How bidirectionality is achieved (transformers 5.27.1, read from installed source):
+- `models/llama/modeling_llama.py`: `LlamaAttention.is_causal = True` (l.217); the causal mask is built in
+  `LlamaModel.forward` via `create_causal_mask` (l.383), which we bypass by calling `LlamaDecoderLayer`s directly
+  with `position_embeddings=(cos, sin)` from `LlamaRotaryEmbedding` (l.391).
+- `integrations/sdpa_attention.py` l.133/149: with mask=None the backend falls back to `module.is_causal`.
+  So we set `self_attn.is_causal=False`, pass `is_causal=False`, and pass an additive key-padding mask when padded.
+
+Checks (CPU, bf16, correctness only) — `pytest tests/test_predictor.py`: 4 passed (93 s)
+- output (2, 1536) ✅
+- bidirectional: max |Δ| at position 0 after changing last token = 0.8721; causal control = 0.0000 ✅
+- padding: relative difference padded-vs-alone = 0.0077 (bf16) ✅
+- params: layers 486.6M (paper ~490M) ✅; embed_tokens 262.7M; visual_proj 2.1M; out_proj 3.1M
+
+Assumptions flagged: token order [visual | query]; predictor sees all visual tokens (configurable `pooled:K`).
+
+Deviation: the V-JEPA 2 download also fetched `original/model.pth` (5.1 GB, Meta's original-format checkpoint,
+unused) because `original/*` was excluded for Llama but not for V-JEPA 2. Unannounced >1 GB download; reported to
+user; file lives only in D:\vljepa-cache. Deletion pending user decision.
