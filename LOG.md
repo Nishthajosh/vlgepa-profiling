@@ -185,3 +185,14 @@ CPU timings are noisy (encoder median ranged 10.8–19.6 s across rows) and are 
 GPU checkpoint Part 2 (P2.1) done: cluster scripts in `cluster/`, `requirements-cluster.txt`, NVML energy meter now
 selects the GPU by UUID (previously NVML index 0 could be another user's GPU on a shared node) + GPU test for it.
 Transfer: user chose a private GitHub repo instead of scp.
+
+---
+
+## README rewrite (2026-12-22)
+
+README now explains the VL-JEPA architecture (Mermaid + ASCII diagrams), tensor shapes, parameter budget
+(measured), and a systems analysis: roofline view, analytical FLOPs per stage for 8–64 frames, ideal L40S
+lower-bound latencies, memory/KV-cache sizes, scaling dimensions, and hypotheses H1–H5. All analytical numbers
+come from layer shapes (script-computed); no latency results are claimed. Notable analytical observations to
+verify on GPU: predictor FLOPs > encoder FLOPs; attention exceeds linear-layer FLOPs in the encoder at 64 frames;
+bidirectional predictor prevents reusing visual-token computation across queries.
