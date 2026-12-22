@@ -32,6 +32,18 @@ Model licences are taken from the Hugging Face model pages and must be re-checke
 
 All other installed packages are transitive dependencies; their exact versions are in `requirements.txt`.
 
+## GPU cluster environment (differs from laptop only in torch/torchvision)
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| torch (CUDA build) | package | https://download.pytorch.org/whl/cu126 | 2.14.1+cu126 | same as torch above | Newest torch built for CUDA ≤ 12.8 (GPU driver 570.86.10). torch 2.16.0 exists only for cu132 (needs driver ≥ 580). |
+| torchvision (CUDA build) | package | https://download.pytorch.org/whl/cu126 | 0.29.1+cu126 | BSD | Matches torch 2.14.1. |
+| NVIDIA CUDA runtime libs (cuBLAS, cuDNN, …) | packages (torch dependencies) | PyPI `nvidia-*-cu12`, pulled by torch | exact versions in `requirements-cluster-frozen.txt` (written on the cluster) | NVIDIA licences | GPU kernels used by torch. |
+| Anaconda module | tool | cluster module `anaconda3-2024` | 2024 | Anaconda ToS (only conda-forge channel used) | Provides conda on the cluster. |
+| Nsight Systems / Nsight Compute | tools | cluster module `nvhpc-25.1` (NVIDIA HPC SDK) | nsys 2024.7.1, ncu 2024.3.2 | NVIDIA licence | Phase 9 profiling (ncu counters currently admin-only). |
+
+All other cluster packages: same pinned versions as the laptop, listed in `requirements-cluster.txt`.
+
 ## Models (planned — NOT downloaded yet)
 
 | Name | Type | Exact source | Version / revision | License | Why we use it | Status |
