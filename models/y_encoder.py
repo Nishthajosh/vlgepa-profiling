@@ -30,7 +30,7 @@ class YEncoder(nn.Module):
         self.st = SentenceTransformer(spec["id"], revision=spec["revision"], device=str(device),
                                       model_kwargs={"dtype": dtype})
         self.st.eval()
-        self.in_dim = self.st.get_sentence_embedding_dimension()  # 768
+        self.in_dim = self.st.get_embedding_dimension()  # 768 (renamed in sentence-transformers 6.x)
         self.proj = nn.Linear(self.in_dim, out_dim, dtype=dtype, device=device)
         self.proj.requires_grad_(False)
         self.dtype = dtype

@@ -108,3 +108,19 @@ Assumptions flagged: token order [visual | query]; predictor sees all visual tok
 Deviation: the V-JEPA 2 download also fetched `original/model.pth` (5.1 GB, Meta's original-format checkpoint,
 unused) because `original/*` was excluded for Llama but not for V-JEPA 2. Unannounced >1 GB download; reported to
 user; file lives only in D:\vljepa-cache. Deletion pending user decision.
+
+---
+
+## Phase 5 — Y-encoder, decoder stand-in, pipeline (2026-12-22)
+
+Models: `google/embeddinggemma-300m` @ `57c266a740f537b4dc058e1b0cda161fd15afa75` (Gemma ToU, 1.27 GB);
+decoder STAND-IN `HuggingFaceTB/SmolLM2-360M` @ `f8027fd0eaeea54caa13c31d31b9fdc459c38b49` (Apache-2.0, 0.73 GB).
+
+Checks (CPU, bf16, correctness only) — `pytest tests/test_y_encoder_decoder.py tests/test_pipeline.py`: 7 passed (5 min 46 s)
+- Y-encoder: (2, 1536); EmbeddingGemma 307.6M params + proj 1.2M; label cache hits/misses exact ✅
+- Decoder stand-in: exactly 8 tokens (2, 8); LM 361.8M + prefix_proj 1.5M; text is meaningless (untrained proj) ✅
+- Pipeline (8 frames): embedding (1, 2, 1536); classify scores (1, 1, 4); decode mode; decode-rate credit ✅
+
+Assumptions: decoder = SmolLM2-360M with 1 prefix token (paper does not specify); decode_rate fixes the AMOUNT of
+decoding, not WHEN it fires (Q4 still needs a real-video dataset + trigger rule).
+Fix: `get_sentence_embedding_dimension` → `get_embedding_dimension` (renamed in sentence-transformers 6.x).
