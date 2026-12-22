@@ -124,3 +124,19 @@ Checks (CPU, bf16, correctness only) — `pytest tests/test_y_encoder_decoder.py
 Assumptions: decoder = SmolLM2-360M with 1 prefix token (paper does not specify); decode_rate fixes the AMOUNT of
 decoding, not WHEN it fires (Q4 still needs a real-video dataset + trigger rule).
 Fix: `get_sentence_embedding_dimension` → `get_embedding_dimension` (renamed in sentence-transformers 6.x).
+
+---
+
+## GPU cluster — discovery & decisions (2026-12-22)
+
+Cluster "singularity" (login node has no GPU): SLURM (`sbatch/srun`), partition `gpu`, 2 nodes × 4 NVIDIA L40S,
+QOS `32c2g5dw` (likely 32 cores / 2 GPUs / 5 days per job, to be confirmed), nodes shared with other users' jobs.
+No container runtime (no singularity/apptainer) — "Singularity" is the cluster's name. Modules: anaconda3-2024,
+cuda-12.1, cuda-12.8, nvhpc-25.1 (expected to contain nsys/ncu). System Python 3.6.8. Login node has internet
+(huggingface.co → HTTP 200). Storage: Lustre `/iitgn`, 104 TB free.
+
+Decision (user, 2026-12-22): the cluster account `bhatia.tirth` may be used for this project, and storing the
+user's Hugging Face token in that account is accepted.
+
+Measurement caveat: other jobs run on the same node (different GPUs) → possible noise from shared CPU / memory
+bandwidth / thermals. Mitigation: record co-located jobs per run, report median & P99, repeat at different times.
