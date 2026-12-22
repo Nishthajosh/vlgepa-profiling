@@ -33,6 +33,7 @@ class Stats:
     n: int
     median_ms: float
     mean_ms: float
+    p95_ms: float
     p99_ms: float
     std_ms: float
     min_ms: float
@@ -40,12 +41,14 @@ class Stats:
 
     @classmethod
     def from_samples(cls, ms: list[float]) -> "Stats":
+        """Nearest-rank percentiles (ceil(p*n)-th smallest). With n < 100, P99 equals the maximum -
+        report P95 for such rows (adaptive repeats can give n = 20)."""
         if not ms:
             raise ValueError("no samples")
         s = sorted(ms)
-        p99 = s[max(0, math.ceil(0.99 * len(s)) - 1)]  # nearest-rank P99: ceil(0.99 n)-th smallest
-        return cls(n=len(s), median_ms=statistics.median(s), mean_ms=statistics.fmean(s), p99_ms=p99,
-                   std_ms=statistics.pstdev(s) if len(s) > 1 else 0.0, min_ms=s[0], max_ms=s[-1])
+        pct = lambda p: s[max(0, math.ceil(p * len(s)) - 1)]
+        return cls(n=len(s), median_ms=statistics.median(s), mean_ms=statistics.fmean(s), p95_ms=pct(0.95),
+                   p99_ms=pct(0.99), std_ms=statistics.pstdev(s) if len(s) > 1 else 0.0, min_ms=s[0], max_ms=s[-1])
 
     def as_dict(self, prefix: str = "") -> dict:
         return {f"{prefix}{k}": v for k, v in asdict(self).items()}

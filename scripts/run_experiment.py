@@ -15,6 +15,7 @@ import argparse
 import gc
 import itertools
 import os
+import subprocess
 import sys
 import time
 import traceback
@@ -53,7 +54,40 @@ def expand(cfg: dict, pilot: bool, systems: list[str] | None) -> tuple[list[dict
             r["decode_rate"], r["task"] = None, "generate"
     if systems:
         rows = [r for r in rows if r["system"] in systems]
+    # cheap configurations first (results arrive early; a killed job loses only the expensive tail)
+    sys_order = {s: i for i, s in enumerate(dict.fromkeys(r["system"] for r in rows))}
+    rows.sort(key=lambda r: (sys_order[r["system"]], r["frames"] * r["batch"] * r["queries"],
+                             r["frames"], r["batch"], r["queries"], r.get("decode_rate") or 0))
     return rows, warmup, repeats
+
+
+def gpu_warmup(device, seconds: float = 15.0) -> None:
+    """Run large matmuls for `seconds` so the GPU leaves its idle clock (~210 MHz seen on the L40S)
+    before the first measured configuration."""
+    if device.type != "cuda":
+        return
+    a = torch.randn(8192, 8192, device=device, dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        for _ in range(10):
+            a @ a
+        torch.cuda.synchronize(device)
+    del a
+    torch.cuda.empty_cache()
+
+
+def colocated_jobs() -> str | None:
+    """Other SLURM jobs on this node right now ('jobid:user:name;...'), a possible noise source."""
+    node = os.environ.get("SLURMD_NODENAME")
+    if not node:
+        return None
+    try:
+        out = subprocess.run(["squeue", "-h", "-w", node, "-o", "%i:%u:%j"], capture_output=True,
+                             text=True, timeout=20).stdout.split()
+        me = os.environ.get("SLURM_JOB_ID")
+        return ";".join(j for j in out if not j.startswith(f"{me}:"))
+    except Exception as e:  # noqa: BLE001
+        return f"unavailable ({type(e).__name__})"
 
 
 def is_oom(e: BaseException) -> bool:
@@ -108,6 +142,7 @@ def main():
     if device.type == "cpu":
         print("*** CPU run - CORRECTNESS CHECK ONLY, not a valid measurement ***")
     print(f"{len(rows)} configurations, warmup={warmup}, repeats={repeats} -> {out}")
+    gpu_warmup(device)
 
     for system in dict.fromkeys(r["system"] for r in rows):  # keep order, one model at a time
         todo = [r for r in rows if r["system"] == system]
@@ -130,6 +165,8 @@ def main():
                     torch.cuda.empty_cache()
             row.update(env)
             row["wall_time_s"] = time.time() - t0
+            row["colocated_jobs"] = colocated_jobs()
+            row["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             append_row(out, row)
             e2e = row.get("end_to_end__median_ms")
             print(f"[{system} {i}/{len(todo)}] {row['status']:<5} "
@@ -139,6 +176,13 @@ def main():
         if device.type == "cuda":
             torch.cuda.empty_cache()
     print(f"done -> {out}")
+    if os.path.exists(out):  # short summary for the log
+        df = pd.read_csv(out)
+        print("\n=== summary ===")
+        print(df.groupby(["system", "status"]).size().to_string())
+        if "repeats" in df.columns:
+            print("repeats per ok config: min", df.loc[df.status == "ok", "repeats"].min(),
+                  "max", df.loc[df.status == "ok", "repeats"].max())
 
 
 if __name__ == "__main__":

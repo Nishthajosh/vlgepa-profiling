@@ -67,6 +67,24 @@ class EnergyMeter:
             except Exception:
                 self.method = "power_sampling"
 
+    def gpu_state(self) -> dict:
+        """Snapshot of our GPU: SM clock (MHz), temperature (C), power (W), utilisation (%). None if unavailable.
+
+        Logged before/after every configuration to detect clock ramp-up, thermal throttling or interference.
+        """
+        keys = ("sm_clock_mhz", "gpu_temp_c", "gpu_power_w", "gpu_util_pct")
+        if not self.available:
+            return dict.fromkeys(keys)
+        try:
+            return {
+                "sm_clock_mhz": pynvml.nvmlDeviceGetClockInfo(self.handle, pynvml.NVML_CLOCK_SM),
+                "gpu_temp_c": pynvml.nvmlDeviceGetTemperature(self.handle, pynvml.NVML_TEMPERATURE_GPU),
+                "gpu_power_w": pynvml.nvmlDeviceGetPowerUsage(self.handle) / 1000.0,
+                "gpu_util_pct": pynvml.nvmlDeviceGetUtilizationRates(self.handle).gpu,
+            }
+        except Exception:
+            return dict.fromkeys(keys)
+
     # ---- context manager ----------------------------------------------------------
     def __enter__(self):
         self._t0 = time.perf_counter()

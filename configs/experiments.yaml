@@ -6,7 +6,10 @@
 defaults:
   dtype: bf16
   warmup: 5            # untimed runs before measuring
-  repeats: 100         # timed runs per configuration
+  # timed runs per configuration: as many as fit in budget_s (cost estimated from the last warm-up run),
+  # clamped to [min, max]. Fixed 100 everywhere would take ~41 GPU-hours (estimate); this ~12 h.
+  # With n < 100, P99 = max sample -> use P95 for those rows (n is stored in the `repeats` column).
+  repeats: {min: 20, max: 100, budget_s: 60}
   max_new_tokens: 16   # tokens per decode (VL-JEPA decoder stand-in) / per answer (baseline)
   task: embed          # embed | classify
   num_labels: 16       # for task=classify

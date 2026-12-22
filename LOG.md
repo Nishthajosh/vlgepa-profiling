@@ -260,3 +260,25 @@ Observations to verify in the sweep / Phase 9 (hypotheses, single sanity config)
   121 TFLOP/s. The encoder is far less efficient than its FLOPs suggest → profile it in Phase 9 (suspects: 3-D
   RoPE implemented with many small elementwise ops, attention backend).
 - Implied crossover decode rate for THIS decoder stand-in ≈ (130.7 − 30.5) / 167.6 ≈ 0.6 (to be measured).
+
+---
+
+## GPU checkpoint P2.6 — GPU pilot (2026-12-22)
+
+`pilot.sbatch` on node1 (L40S): 4/4 configs status ok (3 repeats each → indicative only). VL-JEPA embed 30.5 ms /
+5.2 J per call; classify (cached labels) 30.3 ms; 2 queries both decoded (8 tokens) 121.8 ms / 17.0 J; baseline
+(8 tokens) 81.8 ms / 22.4 J. Peak allocated 2.1–3.4 GB of 48 GB.
+Real-video job 7991 (`infer.sbatch`): runs on GPU; CPU allocation verified (reserved 4 = OMP 4 = usable 4);
+single-run encoder 45.0 ms vs 21.6 ms median in job 7990 — GPU started at idle clock 210 MHz (single-run numbers
+are not used).
+
+## Phase 8 (GPU) — sweep preparation (2026-12-22), approved by user
+
+Estimate from measured speeds: full grid × 105 runs ≈ 41 GPU-hours; adaptive repeats ≈ 12 h → adopted.
+- `repeats: {min: 20, max: 100, budget_s: 60}`; cost per call estimated from the last warm-up run
+  (`profiling/run_config.choose_repeats`); actual n stored per row; P95 added (P99 = max when n < 100).
+- 15 s bf16 matmul GPU warm-up before the first config; SM clock / temperature / power / utilisation logged
+  before and after every config (`EnergyMeter.gpu_state`); co-located SLURM jobs + timestamp per row.
+- Configs ordered cheap-first; `--resume`; end-of-run summary (status counts, repeats range).
+- `cluster/sweep.sbatch`: 1 GPU, 8 CPUs, 48 GB, 24 h, one job at a time.
+Tests (laptop): `tests/test_runner.py` + `tests/test_profiling.py`: 13 passed, 4 GPU-only skipped.

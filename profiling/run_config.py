@@ -12,6 +12,7 @@ A configuration is a dict with:
     num_labels      for task=classify
 Inputs are random tensors: latency does not depend on pixel values (dense models, fixed lengths).
 """
+import math
 import time
 
 import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.16.0+cpu
@@ -34,8 +35,24 @@ def make_labels(n: int) -> list[str]:
     return [LABEL_TEMPLATE.format(i=i) for i in range(n)]
 
 
-def profile_config(cfg: dict, model, device, warmup: int, repeats: int) -> dict:
-    """model: a VLJEPAPipeline (system=vljepa) or GenerativeBaseline (system=baseline)."""
+def choose_repeats(repeats, warm_ms: list[float]) -> int:
+    """Fixed int -> that many. Dict {min, max, budget_s} -> as many as fit in budget_s, clamped to [min, max].
+
+    The per-call cost is estimated from the LAST warm-up run (the first ones are slower: memory allocation,
+    kernel selection, GPU clocks ramping up from idle).
+    """
+    if isinstance(repeats, int):
+        return repeats
+    lo, hi, budget_s = int(repeats["min"]), int(repeats["max"]), float(repeats["budget_s"])
+    if not warm_ms:
+        return hi
+    per_call_s = max(warm_ms[-1], 1e-3) / 1000
+    return max(lo, min(hi, math.ceil(budget_s / per_call_s)))
+
+
+def profile_config(cfg: dict, model, device, warmup: int, repeats) -> dict:
+    """model: a VLJEPAPipeline (system=vljepa) or GenerativeBaseline (system=baseline).
+    repeats: int (fixed) or {"min": .., "max": .., "budget_s": ..} (adaptive, see choose_repeats)."""
     device = torch.device(device)
     timer = Timer(device)
     model.timer = timer
@@ -61,13 +78,25 @@ def profile_config(cfg: dict, model, device, warmup: int, repeats: int) -> dict:
     else:
         raise ValueError(cfg["system"])
 
+    # warm-up here (timed) so the number of measured repeats can adapt to the cost of one call
+    warm_ms = []
+    for _ in range(warmup):
+        timer.sync(); t0 = time.perf_counter(); fn(); timer.sync()
+        warm_ms.append((time.perf_counter() - t0) * 1000)
+    n_repeats = choose_repeats(repeats, warm_ms)
+
     mem, energy = PeakMemory(device), EnergyMeter(device.index or 0)
-    stats = timer.measure(fn, warmup=warmup, repeats=repeats, around=(mem, energy))
+    state_before = energy.gpu_state()
+    stats = timer.measure(fn, warmup=0, repeats=n_repeats, around=(mem, energy))
+    state_after = energy.gpu_state()
     model.timer = None
 
     row = dict(cfg)
-    row.update({"status": "ok", "warmup": warmup, "repeats": repeats,
+    row.update({"status": "ok", "warmup": warmup, "repeats": n_repeats,
+                "repeats_policy": str(repeats), "warmup_last_ms": warm_ms[-1] if warm_ms else None,
                 "visual_tokens": expected_num_tokens(cfg["frames"])})
+    row.update({f"{k}_before": v for k, v in state_before.items()})
+    row.update({f"{k}_after": v for k, v in state_after.items()})
     for name, s in stats.items():
         row.update(s.as_dict(prefix=f"{name}__"))
     e2e_s = stats["end_to_end"].median_ms / 1000
@@ -77,7 +106,7 @@ def profile_config(cfg: dict, model, device, warmup: int, repeats: int) -> dict:
     row.update(mem.result)
     row.update(energy.result)
     if energy.result.get("energy_j") is not None:
-        row["energy_j_per_call"] = energy.result["energy_j"] / repeats
+        row["energy_j_per_call"] = energy.result["energy_j"] / n_repeats
     else:
         row["energy_j_per_call"] = None
     return row
