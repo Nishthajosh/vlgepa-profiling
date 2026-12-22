@@ -229,3 +229,34 @@ square outside the centre crop), fixed in the tests.
 `infer.py --mode classify` on the clip (CPU, correctness only): runs end-to-end; ranking cooking > playing guitar >
 train > basketball with cosines 0.0157 … 0.0002 — i.e. random, as expected with untrained projections (random
 1536-d vectors are near-orthogonal).
+
+---
+
+## GPU checkpoint P2.5 — GPU tests, job 7990 (2026-12-22)
+
+node1, NVIDIA L40S (GPU-eda2d8d7-…), driver 570.86.10, torch 2.14.1+cu126, cuDNN 91002, transformers 5.27.1.
+Co-located jobs on node1: 7989 (internvl3_8b, 1 GPU) and 7972 (bash, 1 GPU) → possible noise.
+
+`pytest --device cuda`: **28 passed, 1 skipped** (energy-unavailable test, correctly skipped on a GPU node).
+All model tests pass on GPU; GPU-only tests pass: CUDA-event timer, CUDA peak memory, NVML energy, NVML handle =
+our GPU (UUID). Bidirectional test on GPU: Δ = 1.8750 vs causal control 0.0000.
+(First attempt, job 7985, failed only because models were not yet downloaded; `du` under-reports the HF cache
+because weights live in a shared store reached via links — `ls -laL` shows full sizes.)
+
+SANITY RUN — NOT a study result (1 config: 8 frames, batch 1, 1 query, 16 new tokens; warmup 5, 20 repeats; shared node):
+
+| system | end-to-end median | encoder | predictor | decoder / llm_generate | peak alloc | energy/call |
+|---|---|---|---|---|---|---|
+| VL-JEPA, decode_rate 1.0 | 198.3 ms (p99 206.0) | 21.6 ms | 8.9 ms | decoder 167.6 ms | 2812 MB | 27.7 J |
+| Baseline (Llama-3.2-1B gen) | 130.7 ms (p99 132.9) | 21.4 ms | — | llm_generate 109.2 ms | 3069 MB | 28.3 J |
+
+Observations to verify in the sweep / Phase 9 (hypotheses, single sanity config):
+- Without decoding, VL-JEPA's stages sum to ≈30.5 ms (encoder + predictor) vs 130.7 ms for the baseline.
+- The decoder stand-in (SmolLM2-360M, 32 layers × 960) is SLOWER per answer (167.6 ms / 16 tokens) than the
+  baseline Llama-3.2-1B (16 layers × 2048; 109.2 ms incl. prefill). At batch 1, decode time appears to track
+  the number of layers (per-layer kernel-launch/Python overhead), not parameter count. Ideal memory-bound
+  bound for SmolLM2 was ≥0.8 ms/token; measured ≈10.5 ms/token.
+- Encoder (0.72 TFLOP analytical) takes 21.6 ms ≈ 33 TFLOP/s achieved; predictor (1.08 TFLOP) 8.9 ms ≈
+  121 TFLOP/s. The encoder is far less efficient than its FLOPs suggest → profile it in Phase 9 (suspects: 3-D
+  RoPE implemented with many small elementwise ops, attention backend).
+- Implied crossover decode rate for THIS decoder stand-in ≈ (130.7 − 30.5) / 167.6 ≈ 0.6 (to be measured).
