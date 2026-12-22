@@ -10,16 +10,15 @@
 #SBATCH --time=01:00:00
 #SBATCH --output=results/logs/gpu_tests_%j.out
 set -eo pipefail
-cd "$SLURM_SUBMIT_DIR"
-source cluster/env.sh
+cd "${VLJEPA_PROJECT_DIR:-$SLURM_SUBMIT_DIR}"   # project root (override with VLJEPA_PROJECT_DIR)
 export HF_HUB_OFFLINE=1          # GPU nodes have no internet: use only the downloaded cache
-export TOKENIZERS_PARALLELISM=false
+source cluster/env.sh           # conda env + OMP/MKL threads = SLURM_CPUS_PER_TASK
 bash cluster/record_node.sh
 
 echo ">>> pytest on cuda (GPU-only tests included)"
-python -m pytest -v -s --device cuda -p no:cacheprovider
+srun python -m pytest -v -s --device cuda -p no:cacheprovider
 
 echo ">>> profile_once sanity run (NOT a study result: 20 repeats, single config)"
-python scripts/profile_once.py --system vljepa   --device cuda --frames 8 --queries 1 --decode-rate 1.0 --max-new-tokens 16 --warmup 5 --repeats 20
-python scripts/profile_once.py --system baseline --device cuda --frames 8 --queries 1 --max-new-tokens 16 --warmup 5 --repeats 20
+srun python scripts/profile_once.py --system vljepa   --device cuda --frames 8 --queries 1 --decode-rate 1.0 --max-new-tokens 16 --warmup 5 --repeats 20
+srun python scripts/profile_once.py --system baseline --device cuda --frames 8 --queries 1 --max-new-tokens 16 --warmup 5 --repeats 20
 echo ">>> done"

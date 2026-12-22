@@ -23,6 +23,10 @@ def env_info(device: torch.device | str = "cpu") -> dict:
         "driver_version": None,
         "gpu_uuid": None,
         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+        "slurm_cpus_per_task": os.environ.get("SLURM_CPUS_PER_TASK"),
+        "omp_num_threads": os.environ.get("OMP_NUM_THREADS"),
+        "torch_threads": torch.get_num_threads(),
+        "cpus_usable": len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count(),
         "node": os.environ.get("SLURMD_NODENAME"),
         "measurement_validity": "correctness_only (CPU)" if device.type == "cpu" else "gpu_measurement",
     }

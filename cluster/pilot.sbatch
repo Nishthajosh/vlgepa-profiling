@@ -10,13 +10,12 @@
 #SBATCH --time=00:30:00
 #SBATCH --output=results/logs/pilot_%j.out
 set -eo pipefail
-cd "$SLURM_SUBMIT_DIR"
-source cluster/env.sh
-export HF_HUB_OFFLINE=1
-export TOKENIZERS_PARALLELISM=false
+cd "${VLJEPA_PROJECT_DIR:-$SLURM_SUBMIT_DIR}"   # project root (override with VLJEPA_PROJECT_DIR)
+export HF_HUB_OFFLINE=1          # GPU nodes have no internet: use only the downloaded cache
+source cluster/env.sh           # conda env + OMP/MKL threads = SLURM_CPUS_PER_TASK
 bash cluster/record_node.sh
 
-python scripts/run_experiment.py --config configs/experiments.yaml --pilot --device cuda --out results/raw/pilot_cuda.csv
+srun python scripts/run_experiment.py --config configs/experiments.yaml --pilot --device cuda --out results/raw/pilot_cuda.csv
 python - <<'EOF'
 import pandas as pd
 df = pd.read_csv("results/raw/pilot_cuda.csv")

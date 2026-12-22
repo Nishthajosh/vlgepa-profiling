@@ -11,3 +11,14 @@ module load anaconda3-2024
 eval "$(conda shell.bash hook)"
 conda activate "$VLJEPA_ENV"
 export PYTHONPATH="$VLJEPA_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+
+# CPU threads = CPUs SLURM reserved for this job (--cpus-per-task). Without this, PyTorch/NumPy start one
+# thread per core they can SEE (64 on these nodes) on only the few cores we reserved -> threads fight,
+# CPU-side work (tokenisation, kernel launches) slows down and timings get noisier.
+# Outside a job (login node) SLURM_CPUS_PER_TASK is unset -> 4.
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+export MKL_NUM_THREADS="$OMP_NUM_THREADS"
+export OPENBLAS_NUM_THREADS="$OMP_NUM_THREADS"
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-0}"
+export TOKENIZERS_PARALLELISM=false
+# CUDA_VISIBLE_DEVICES is set by SLURM to the allocated GPU and is deliberately left untouched.

@@ -27,3 +27,15 @@ vljepa-cache/       HF/pip/torch caches (cluster/setup_env.sh)
 6. **Pilot**: `sbatch cluster/pilot.sbatch` → `cat results/logs/pilot_<jobid>.out`
 
 Never run model code on the login node (no GPU, shared by everyone).
+
+## How resources are requested (sbatch)
+
+- `#SBATCH` lines in each script are defaults; flags given at submission override them, e.g.
+  `sbatch --cpus-per-task=16 --time=02:00:00 cluster/pilot.sbatch`.
+- **CPUs:** `--cpus-per-task=N` reserves N cores and SLURM exports `SLURM_CPUS_PER_TASK=N`.
+  `cluster/env.sh` sets `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS` to N, so PyTorch uses
+  exactly the reserved cores (otherwise it would start one thread per visible core, 64 here, on N cores).
+- **GPU:** `--gres=gpu:1`; SLURM sets `CUDA_VISIBLE_DEVICES` (left untouched; our GPU is always `cuda:0`).
+- **Launch:** Python runs via `srun` inside the job, so it is a SLURM job step bound to the reserved cores.
+- Each log starts with `cluster/record_node.sh` output (reserved CPUs, OMP threads, usable cores, GPU, co-located
+  jobs) and every CSV row stores `slurm_cpus_per_task`, `omp_num_threads`, `torch_threads`, `cpus_usable`.

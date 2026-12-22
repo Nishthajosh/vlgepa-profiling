@@ -196,3 +196,14 @@ lower-bound latencies, memory/KV-cache sizes, scaling dimensions, and hypotheses
 come from layer shapes (script-computed); no latency results are claimed. Notable analytical observations to
 verify on GPU: predictor FLOPs > encoder FLOPs; attention exceeds linear-layer FLOPs in the encoder at 64 frames;
 bidirectional predictor prevents reusing visual-token computation across queries.
+
+---
+
+## Cluster scripts: CPU allocation fix (2026-12-22)
+
+Following the user's reference sbatch: `cluster/env.sh` now sets `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/
+`OPENBLAS_NUM_THREADS` = `SLURM_CPUS_PER_TASK` (default 4 outside a job) and `TOKENIZERS_PARALLELISM=false`;
+sbatch scripts `cd "${VLJEPA_PROJECT_DIR:-$SLURM_SUBMIT_DIR}"` and launch Python with `srun` (job step bound to
+the reserved cores); `CUDA_VISIBLE_DEVICES` left untouched. Why: without it PyTorch would start one thread per
+visible core (64) on the 8 reserved cores → oversubscription and noisier CPU-side timing (tokenisation, kernel
+launch). `record_node.sh` and every CSV row now record reserved CPUs, OMP threads, torch threads, usable cores.
