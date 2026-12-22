@@ -169,3 +169,19 @@ node2: NVIDIA L40S, 49140 MiB, 350 W, driver 570.86.10 (max CUDA 12.8). nsys 202
 user to ask admins). Compute-node internet: curl did not answer (assume none; download on login node).
 PyTorch 2.16.0 exists only for cu132 (needs driver ≥ 580) → cluster must use torch 2.14.1+cu126
 (newest build compatible with driver 570; accelerate needs ≥2.6, torchvision 0.29.1+cu126 available).
+
+---
+
+## Phase 8 — Runner + CPU pilot (2026-12-22)
+
+`configs/experiments.yaml` (full grid: vljepa 4×6×4×3 = 288 configs, baseline 4×6×4 = 96; pilot: 4 configs,
+warmup 1, repeats 3) and `scripts/run_experiment.py` (one model load per system, OOM/error rows recorded, union-of-
+columns CSV append, `--resume`, env fingerprint per row).
+
+CPU pilot — `results/raw/pilot_cpu.csv` (gitignored), 4/4 rows status=ok, 117 columns. CORRECTNESS ONLY; laptop
+CPU timings are noisy (encoder median ranged 10.8–19.6 s across rows) and are not study results. Energy = None
+(no NVML), as designed. Full sweep NOT run: waits for GPU + user approval after the GPU pilot.
+
+GPU checkpoint Part 2 (P2.1) done: cluster scripts in `cluster/`, `requirements-cluster.txt`, NVML energy meter now
+selects the GPU by UUID (previously NVML index 0 could be another user's GPU on a shared node) + GPU test for it.
+Transfer: user chose a private GitHub repo instead of scp.
