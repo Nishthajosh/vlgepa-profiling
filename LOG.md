@@ -140,3 +140,32 @@ user's Hugging Face token in that account is accepted.
 
 Measurement caveat: other jobs run on the same node (different GPUs) → possible noise from shared CPU / memory
 bandwidth / thermals. Mitigation: record co-located jobs per run, report median & P99, repeat at different times.
+
+---
+
+## Phase 6 — Matched generative baseline (2026-12-22)
+
+`baseline/generative.py`: same V-JEPA 2 encoder → untrained Linear(1024→2048) → full Llama-3.2-1B (16 causal
+layers, `LlamaForCausalLM`), prompt = [query | visual], greedy, fixed length (min_new_tokens = max_new_tokens).
+Checks (CPU) — `pytest tests/test_baseline.py`: 1 passed (4 min) — output (2, 8); params encoder 303.9M,
+Llama 1235.8M, visual_proj 2.1M ✅. vLLM / Qwen2-VL real-world baseline: not added (GPU-only; ask later).
+
+## Phase 7 — Measurement harness (2026-12-22)
+
+`profiling/timer.py` (CUDA events / perf_counter, warm-up, median/mean/P99/std, per-section timing, sections that
+do not run every call padded with zeros + `_when_run` stats), `profiling/memory.py` (CUDA allocator peak / sampled
+CPU RSS), `profiling/energy.py` (NVML total-energy counter, power-sampling fallback, None when unavailable),
+`profiling/env_info.py`, `profiling/run_config.py` (single code path for all measurements), `scripts/profile_once.py`.
+Checks: `pytest -m "not slow"`: 10 passed, 3 skipped (GPU-only) — sleep(20 ms) measured 20.72 ms; 256 MB alloc
+seen as 256 MB; energy → None ("NVML Shared Library Not Found") ✅.
+`profile_once` on CPU (3 repeats, bf16) ran for both systems — CORRECTNESS ONLY; CPU run-to-run noise is large
+(encoder median 9.6 s in one run vs 18.8 s in the other), so these numbers are not results.
+Fix: profile_once now blanks VL-JEPA-only fields for the baseline (decode_rate=None, task=generate).
+
+## GPU node probe (C1.1, 2026-12-22)
+
+node2: NVIDIA L40S, 49140 MiB, 350 W, driver 570.86.10 (max CUDA 12.8). nsys 2024.7.1 and ncu 2024.3.2 via
+`module load nvhpc-25.1`. `RmProfilingAdminOnly: 1` → ncu hardware counters restricted to admins (reported;
+user to ask admins). Compute-node internet: curl did not answer (assume none; download on login node).
+PyTorch 2.16.0 exists only for cu132 (needs driver ≥ 580) → cluster must use torch 2.14.1+cu126
+(newest build compatible with driver 570; accelerate needs ≥2.6, torchvision 0.29.1+cu126 available).

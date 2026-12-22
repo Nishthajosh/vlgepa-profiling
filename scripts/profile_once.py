@@ -47,6 +47,8 @@ def main():
     cfg = {"system": a.system, "frames": a.frames, "batch": a.batch, "queries": a.queries,
            "decode_rate": a.decode_rate, "max_new_tokens": a.max_new_tokens, "task": a.task,
            "num_labels": a.num_labels, "visual_tokens_mode": a.visual_tokens, "dtype": a.dtype}
+    if a.system == "baseline":  # VL-JEPA-only fields do not apply (same convention as run_experiment.py)
+        cfg["decode_rate"], cfg["task"] = None, "generate"
     model = build_model(a.system, dtype, device, {"visual_tokens": a.visual_tokens})
     row = profile_config(cfg, model, device, a.warmup, a.repeats)
     row.update(env_info(device))
