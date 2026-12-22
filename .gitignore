@@ -1,0 +1,36 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+token
+stored_tokens
+*.token
+hf_token*
+*.pem
+*.key
+
+# --- Model weights / caches (Llama licence forbids redistribution) ---
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+.cache/
+hf_cache/
+
+# --- Results data (raw measurements & profiler dumps are large) ---
+results/raw/
+results/profiles/
+results/**/*.csv
+results/**/*.nsys-rep
+results/**/*.ncu-rep
+results/**/*.json
+!results/.gitkeep
+
+# --- Python / tooling ---
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+*.egg-info/

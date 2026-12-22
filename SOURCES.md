@@ -1,0 +1,48 @@
+# SOURCES
+
+Every package, model, dataset and external repository used by this project, with its exact source.
+Updated in every phase that adds a dependency.
+
+Package licences below were read from each installed package's metadata (`importlib.metadata`), not guessed.
+Model licences are taken from the Hugging Face model pages and must be re-checked when each model is first downloaded.
+
+## Tools and runtime
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| Miniconda3 | installer / tool | https://repo.anaconda.com/miniconda/Miniconda3-latest-Windows-x86_64.exe (SHA-256 `c03f90fd8d6138cfce7435b037cf22f320da27c1829b9bd2603c7676059baa6b`, verified) | conda 26.10.0 (Miniconda3 py314_26.10.0-0) | Miniconda: BSD-3-Clause; packages from Anaconda's default channel: Anaconda Terms of Service | Creates the isolated `vljepa` environment. Installed at `D:\miniconda3`. |
+| Python | runtime | conda-forge channel (https://conda-forge.org), `python=3.11` | 3.11.18 | PSF-2.0 | Interpreter for the `vljepa` env. Only conda-forge was used (`--override-channels`). |
+
+## Python packages (installed in `vljepa` env)
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| torch | package | https://download.pytorch.org/whl/cpu (CPU build) | 2.16.0+cpu | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib | Tensor library; runs all models. CPU build for laptop; cluster will use a CUDA build. |
+| torchvision | package | https://download.pytorch.org/whl/cpu (CPU build) | 0.29.2+cpu | BSD | Video/image transforms. |
+| transformers | package | PyPI "transformers" (Hugging Face) | 5.27.1 | Apache-2.0 | Loads V-JEPA 2, Llama-3.2-1B, Gemma. |
+| accelerate | package | PyPI "accelerate" (Hugging Face) | 1.16.0 | Apache-2.0 | Memory-efficient model loading. |
+| sentence-transformers | package | PyPI "sentence-transformers" | 6.3.0 | Apache-2.0 | Runs EmbeddingGemma-300M (Y-encoder). |
+| av (PyAV) | package | PyPI "av" | 18.1.1 | BSD-3-Clause (bundles FFmpeg libraries) | Reads real video files (chosen over decord for Windows support). |
+| nvidia-ml-py | package | PyPI "nvidia-ml-py" (NVIDIA official; provides `import pynvml`) | 13.620.70 | BSD | GPU power/energy via NVML (used on the cluster). |
+| pandas | package | PyPI "pandas" | 3.1.2 | BSD-3-Clause | Results tables / CSV handling. |
+| matplotlib | package | PyPI "matplotlib" | 3.11.2 | Matplotlib License (PSF-based) | Plots. |
+| PyYAML | package | PyPI "pyyaml" | 6.0.5 | MIT | Reads `configs/experiments.yaml`. |
+| pytest | package | PyPI "pytest" | 9.2.0 | MIT | Unit tests (added to the original list; approved in Phase 1 plan). |
+| huggingface_hub | package (dependency of transformers) | PyPI "huggingface-hub" | 2.8.0 | Apache-2.0 | Model downloads, `hf auth login`, access checks. |
+
+All other installed packages are transitive dependencies; their exact versions are in `requirements.txt`.
+
+## Models (planned — NOT downloaded yet)
+
+| Name | Type | Exact source | Version / revision | License | Why we use it | Status |
+|---|---|---|---|---|---|---|
+| facebook/vjepa2-vitl-fpc64-256 | model | https://huggingface.co/facebook/vjepa2-vitl-fpc64-256 | to be pinned (commit hash) in Phase 3 | MIT (per model page; re-verify in Phase 3) | X-encoder (frozen V-JEPA 2 ViT-L) | Access OK (not gated) |
+| meta-llama/Llama-3.2-1B | model (gated) | https://huggingface.co/meta-llama/Llama-3.2-1B | to be pinned in Phase 4 | Llama 3.2 Community License (weights must not be redistributed) | Predictor (last 8 layers) + matched generative baseline | Access OK (approved 2026-12-22) |
+| google/embeddinggemma-300m | model (gated) | https://huggingface.co/google/embeddinggemma-300m | to be pinned in Phase 5 | Gemma Terms of Use | Y-encoder | Access OK (approved 2026-12-22) |
+
+## Papers / references
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| VL-JEPA | paper | https://arxiv.org/abs/2512.10942 | arXiv v-latest as of 2026-12 | arXiv license | Defines the architecture we reconstruct. No official code/weights found. |
+| V-JEPA 2 code | repository (reference only, nothing copied) | https://github.com/facebookresearch/vjepa2 | commit to be recorded if referenced | see repo | Reference for encoder details (tubelet size, resolution). |
