@@ -282,3 +282,16 @@ Estimate from measured speeds: full grid × 105 runs ≈ 41 GPU-hours; adaptive 
 - Configs ordered cheap-first; `--resume`; end-of-run summary (status counts, repeats range).
 - `cluster/sweep.sbatch`: 1 GPU, 8 CPUs, 48 GB, 24 h, one job at a time.
 Tests (laptop): `tests/test_runner.py` + `tests/test_profiling.py`: 13 passed, 4 GPU-only skipped.
+
+---
+
+## Phase 8 sweep started + profiler GUI check (2026-12-22)
+
+Sweep job 7998 running (first config: VL-JEPA 8 frames b1 q1 no-decode, e2e median 29.4 ms — consistent with
+pilot 30.5 ms and sanity 30.5 ms). Other jobs on the same cluster account (7995 `demo-study` array, 7996
+`demo-profile`) were queued/running at the same time — ownership asked; possible noise is recorded per row.
+
+Phase 9 viewing: MobaXterm X11 forwarding works (`DISPLAY=localhost:11.0`); `nsys-ui` and `ncu-ui` available via
+`module load nvhpc-25.1` (`/apps/codes/nvidia/hpc_sdk/Linux_x86_64/25.1/compilers/bin/`), full installs under
+`.../25.1/profilers/{Nsight_Systems,Nsight_Compute}`. Plan: record with nsys/ncu inside sbatch on a GPU node;
+view with the GUIs on the login node (or `nsys stats` text tables). ncu counters still admin-only.
