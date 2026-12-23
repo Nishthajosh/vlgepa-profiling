@@ -321,3 +321,19 @@ Detailed check (status counts, OOM, noise) pending once the CSV is copied to the
   linear-layer estimates: encoder 618.7 GFLOP (est. 0.62 T), predictor 1016.5 GFLOP (est. 1.01 T), baseline
   generate 2036.6 GFLOP (est. prefill 2.02 T + 4 decode steps).
 - Decision: no torch.compile / CUDA graphs (eager mode only); user declined a compiled-model follow-up.
+
+---
+
+## Phase 9 — first cluster run (jobs 8005 probe, 8006 profile; 2026-12-23)
+
+Job 8006 (node1, L40S): PyTorch-Profiler step OK for P1–P6; **all six Nsight Systems steps failed**:
+`AttributeError: 'int' object has no attribute 'shape'` inside V-JEPA 2 attention.
+Cause (our bug): `profiling/nvtx.annotate_submodules` used lambdas returning `torch.cuda.nvtx.range_push/pop()`,
+which return an int; a forward pre-hook that returns a value REPLACES the module's inputs (and a forward hook its
+output). Not caught on the laptop because the hooks are only installed when CUDA is available.
+Fix: named hook functions that always return None. New test `test_nvtx_hooks_do_not_change_inputs_or_outputs`
+simulates a GPU (monkeypatched is_available + nvtx calls returning ints) and checks outputs are unchanged; verified
+that the old hook behaviour fails this check (TypeError: input must be Tensor, not int).
+Also: `nsys-ui` cannot start on the login node (missing system library libxcb-icccm.so.4 for the Qt GUI) - viewing
+options: `nsys stats` text (already in the job), Nsight Systems desktop app on the laptop, or ask admins for
+xcb-util-wm. Duplicate profiling job 8008 was submitted; ncu probe 8005 result still to be read.

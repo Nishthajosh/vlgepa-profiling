@@ -47,7 +47,38 @@ def test_pipeline_section_combines_timer_and_labels():
         pass
 
 
-def test_annotate_submodules_noop_without_cuda():
+def test_annotate_submodules_noop_without_cuda(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     nvtx.enable(nvtx=True)
     m = torch.nn.Sequential(torch.nn.Linear(4, 4))
-    assert nvtx.annotate_submodules(m, "x") == (0 if not torch.cuda.is_available() else 0)
+    assert nvtx.annotate_submodules(m, "x") == 0
+
+
+class _Block(torch.nn.Module):
+    """Mimics a transformer layer: submodules named like V-JEPA 2 / Llama ('attention', 'mlp')."""
+    def __init__(self):
+        super().__init__()
+        self.attention = torch.nn.Linear(8, 8)
+        self.mlp = torch.nn.Linear(8, 8)
+
+    def forward(self, x):
+        h = self.attention(x)
+        assert torch.is_tensor(h)          # the Phase 9 bug: an int arrived here instead of a tensor
+        return self.mlp(h)
+
+
+def test_nvtx_hooks_do_not_change_inputs_or_outputs(monkeypatch):
+    """Simulate a GPU: fake nvtx calls that RETURN AN INT (like the real ones). Hooks must not leak it."""
+    calls = []
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda.nvtx, "range_push", lambda label: calls.append(("push", label)) or len(calls))
+    monkeypatch.setattr(torch.cuda.nvtx, "range_pop", lambda: calls.append(("pop",)) or len(calls))
+    nvtx.enable(nvtx=True)
+    torch.manual_seed(0)
+    model = torch.nn.Sequential(_Block(), _Block())
+    x = torch.randn(3, 8)
+    expected = model(x)                                   # before hooks
+    assert nvtx.annotate_submodules(model, "encoder") == 4
+    got = model(x)                                        # with hooks
+    assert torch.equal(got, expected)
+    assert calls[:2] == [("push", "encoder.attn"), ("pop",)] and len(calls) == 8

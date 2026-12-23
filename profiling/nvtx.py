@@ -54,8 +54,23 @@ def annotate_submodules(model: torch.nn.Module, prefix: str) -> int:
         kind = SUBMODULE_KINDS.get(name.rsplit(".", 1)[-1])
         if kind is None:
             continue
-        label = f"{prefix}.{kind}"
-        mod.register_forward_pre_hook(lambda m, args, _l=label: torch.cuda.nvtx.range_push(_l))
-        mod.register_forward_hook(lambda m, args, out: torch.cuda.nvtx.range_pop())
+        mod.register_forward_pre_hook(_make_push(f"{prefix}.{kind}"))
+        mod.register_forward_hook(_pop)
         n += 1
     return n
+
+
+# IMPORTANT: forward hooks must return None. A pre-hook that returns a value REPLACES the module's inputs,
+# a forward hook that returns a value REPLACES its output. torch.cuda.nvtx.range_push/pop return an int
+# (the nesting depth), so they must not be the hook's return value (bug found in Phase 9 job 8006:
+# "AttributeError: 'int' object has no attribute 'shape'" inside V-JEPA 2 attention).
+def _make_push(label: str):
+    def _push(module, args):
+        torch.cuda.nvtx.range_push(label)
+        return None
+    return _push
+
+
+def _pop(module, args, output):
+    torch.cuda.nvtx.range_pop()
+    return None
