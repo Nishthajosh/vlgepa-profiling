@@ -18,13 +18,16 @@ import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.
 from torch import nn  # source: same as torch
 from transformers import AutoModelForCausalLM, AutoTokenizer  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
-from models.common import MODELS, SHARED_DIM
+from models.common import MODELS, SHARED_DIM, generation_kwargs
 
 
 class YDecoder(nn.Module):
     def __init__(self, in_dim: int = SHARED_DIM, num_prefix_tokens: int = 1,
-                 dtype: torch.dtype = torch.bfloat16, device: torch.device | str = "cpu"):
+                 dtype: torch.dtype = torch.bfloat16, device: torch.device | str = "cpu", mode: str = "eager"):
+        """mode: eager | static | compiled (see models.common.generation_kwargs)."""
         super().__init__()
+        self.mode = mode
+        self._gen_kwargs = generation_kwargs(mode)
         spec = MODELS["decoder"]
         self.lm = AutoModelForCausalLM.from_pretrained(spec["id"], revision=spec["revision"], dtype=dtype)
         self.tokenizer = AutoTokenizer.from_pretrained(spec["id"], revision=spec["revision"])
@@ -50,7 +53,7 @@ class YDecoder(nn.Module):
         mask = torch.ones(B, self.num_prefix_tokens, dtype=torch.long, device=self.device)
         out = self.lm.generate(inputs_embeds=prefix, attention_mask=mask, max_new_tokens=max_new_tokens,
                                min_new_tokens=max_new_tokens, do_sample=False,
-                               pad_token_id=self.tokenizer.eos_token_id)
+                               pad_token_id=self.tokenizer.eos_token_id, **self._gen_kwargs)
         return out[:, -max_new_tokens:]
 
     def to_text(self, ids: torch.Tensor) -> list[str]:

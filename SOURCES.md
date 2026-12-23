@@ -44,6 +44,17 @@ All other installed packages are transitive dependencies; their exact versions a
 
 All other cluster packages: same pinned versions as the laptop, listed in `requirements-cluster.txt`.
 
+## Added in Phases 10 / 12
+
+| Name | Type | Exact source | Version | License | Why we use it |
+|---|---|---|---|---|---|
+| notebook | package (laptop) | PyPI "notebook" | 7.7.0 | BSD-3-Clause | Jupyter notebooks for Phase 10 analysis |
+| nbconvert | package (laptop) | PyPI "nbconvert" | 7.18.0 | BSD-3-Clause | Executes notebooks headless (`--execute --inplace`) |
+| ipykernel | package (laptop) | PyPI "ipykernel" | 7.4.0 | BSD-3-Clause | Python kernel for the notebooks |
+| nbformat | package (dependency of notebook) | PyPI "nbformat" | 5.11.1 | BSD-3-Clause | Builds notebooks from `notebooks/build_notebooks.py` |
+| Triton | package (cluster, shipped as a dependency of the CUDA torch wheel) | https://download.pytorch.org/whl/cu126 (installed with torch 2.14.1+cu126) | recorded by the sweep_v2 preflight | MIT | GPU code generation backend of `torch.compile` (Phase 12 compiled modes) |
+| Reference data-viz palette + validator | method/tool (no code copied into the repo) | bundled Claude Code `dataviz` skill (`references/palette.md`, `scripts/validate_palette.js`) | as bundled 2026-12 | — | Colour-blind-validated figure colours (Phase 10, `analysis/style.py`) |
+
 ## Models (planned — NOT downloaded yet)
 
 | Name | Type | Exact source | Version / revision | License | Why we use it | Status |

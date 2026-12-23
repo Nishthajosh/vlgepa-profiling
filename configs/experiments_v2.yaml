@@ -1,0 +1,50 @@
+# Phase 12 - measurement protocol v2 (run with: scripts/run_experiment.py --config configs/experiments_v2.yaml)
+#
+# Differences from v1 (configs/experiments.yaml):
+#   * randomised, reproducible order (shuffle_seed) instead of cheap-first
+#   * a fixed >= 100 measured repeats per configuration (no adaptive reduction)
+#   * 10 warm-up calls (compiled modes compile / capture CUDA graphs during warm-up; first call reported separately)
+#   * continuous clock / power / temperature / throttle-reason sampling (profiling.energy.GpuSampler)
+#   * Y-encoder cold and warm cost measured for every VL-JEPA row (outside the timed loop)
+#   * every row carries block, encoder_mode, gen_mode, run_order, shuffle_seed
+#
+# Modes (models/encoder.py, models/common.generation_kwargs):
+#   encoder_mode: eager | rope_cache | rope_cache+compile | rope_cache+cudagraphs
+#   gen_mode:     eager | static | compiled      (VL-JEPA decoder stand-in AND baseline generation: same treatment)
+
+defaults:
+  dtype: bf16
+  warmup: 10
+  repeats: 100
+  max_new_tokens: 16
+  task: embed
+  num_labels: 16
+  visual_tokens_mode: all
+  measure_y_encoder: true
+  shuffle_seed: 2026
+
+blocks:
+  # --- the key configurations, eager (controlled re-measurement of v1) ---
+  - name: key_eager
+    systems: [vljepa, baseline]
+    fixed: {encoder_mode: eager, gen_mode: eager}
+    grid: {frames: [8, 16, 64], batch: [1, 4, 32], queries: [1, 8], decode_rate: [0.0, 0.35, 1.0]}
+  # --- the same key configurations, fully optimised (both systems get the same treatment) ---
+  - name: key_compiled
+    systems: [vljepa, baseline]
+    fixed: {encoder_mode: "rope_cache+cudagraphs", gen_mode: compiled}
+    grid: {frames: [8, 16, 64], batch: [1, 4, 32], queries: [1, 8], decode_rate: [0.0, 0.35, 1.0]}
+  # --- encoder ablation at batch 1 (eager and rope_cache+cudagraphs come from the key blocks) ---
+  - name: abl_rope
+    systems: [vljepa]
+    fixed: {encoder_mode: rope_cache, gen_mode: eager}
+    grid: {frames: [8, 16, 64], batch: [1], queries: [1], decode_rate: [0.0]}
+  - name: abl_compile
+    systems: [vljepa]
+    fixed: {encoder_mode: "rope_cache+compile", gen_mode: eager}
+    grid: {frames: [8, 16, 64], batch: [1], queries: [1], decode_rate: [0.0]}
+  # --- generation ablation: static KV cache alone (eager and compiled come from the key blocks) ---
+  - name: abl_static
+    systems: [vljepa, baseline]
+    fixed: {encoder_mode: eager, gen_mode: static}
+    grid: {frames: [8], batch: [1, 32], queries: [1, 8], decode_rate: [1.0]}

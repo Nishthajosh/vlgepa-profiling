@@ -16,12 +16,14 @@ from profiling.env_info import env_info  # noqa: E402
 from profiling.run_config import profile_config  # noqa: E402
 
 
-def build_model(system: str, dtype, device, predictor_kwargs=None):
+def build_model(system: str, dtype, device, predictor_kwargs=None, encoder_mode="eager", gen_mode="eager"):
+    """gen_mode = decoder mode for VL-JEPA, generation mode for the baseline (same options, fair comparison)."""
     if system == "vljepa":
         from models.pipeline import VLJEPAPipeline
-        return VLJEPAPipeline(dtype=dtype, device=device, predictor_kwargs=predictor_kwargs)
+        return VLJEPAPipeline(dtype=dtype, device=device, predictor_kwargs=predictor_kwargs,
+                              encoder_mode=encoder_mode, decoder_mode=gen_mode)
     from baseline.generative import GenerativeBaseline
-    return GenerativeBaseline(dtype=dtype, device=device)
+    return GenerativeBaseline(dtype=dtype, device=device, encoder_mode=encoder_mode, gen_mode=gen_mode)
 
 
 def main():

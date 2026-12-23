@@ -123,6 +123,81 @@ class EnergyMeter:
         return False
 
 
+class GpuSampler:
+    """Background sampling (default every 50 ms) of SM clock, power, temperature and the GPU's own clock-event
+    ("throttle") reasons during the measured window (Phase 12 protocol v2).
+
+    Result keys: clk_min/mean/max_mhz, power_mean_w, temp_max_c, n_samples, and the fraction of samples in which
+    the GPU reported: power cap (SW power cap), thermal slowdown (SW/HW thermal), HW slowdown/power brake, or
+    user-locked clocks (applications/user-defined clocks = what `nvidia-smi -lgc` sets). None when no NVML GPU.
+    """
+
+    def __init__(self, device_index: int = 0, interval_s: float = 0.05):
+        self.interval_s = interval_s
+        self.result: dict = {}
+        self.available = False
+        if pynvml is None:
+            return
+        try:
+            self.handle = nvml_handle_for_torch_device(device_index)
+            self.available = True
+        except Exception:
+            pass
+        self._reasons = getattr(pynvml, "nvmlDeviceGetCurrentClocksEventReasons", None) or \
+            getattr(pynvml, "nvmlDeviceGetCurrentClocksThrottleReasons", None)
+
+    def _flags(self):
+        try:
+            r = self._reasons(self.handle)
+        except Exception:
+            return None
+        g = lambda name: getattr(pynvml, f"nvmlClocksEventReason{name}", getattr(pynvml, f"nvmlClocksThrottleReason{name}", 0))
+        return {"power_cap": bool(r & g("SwPowerCap")),
+                "thermal": bool(r & (g("SwThermalSlowdown") | g("HwThermalSlowdown"))),
+                "hw_slowdown": bool(r & (g("HwSlowdown") | g("HwPowerBrakeSlowdown"))),
+                "clocks_locked": bool(r & (g("ApplicationsClocksSetting") | g("UserDefinedClocks")))}
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                self._samples.append((pynvml.nvmlDeviceGetClockInfo(self.handle, pynvml.NVML_CLOCK_SM),
+                                      pynvml.nvmlDeviceGetPowerUsage(self.handle) / 1000.0,
+                                      pynvml.nvmlDeviceGetTemperature(self.handle, pynvml.NVML_TEMPERATURE_GPU),
+                                      self._flags()))
+            except Exception:
+                pass
+            self._stop.wait(self.interval_s)
+
+    def __enter__(self):
+        if self.available:
+            self._samples = []
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        keys = ("clk_min_mhz", "clk_mean_mhz", "clk_max_mhz", "power_mean_w", "temp_max_c", "n_samples",
+                "frac_power_cap", "frac_thermal", "frac_hw_slowdown", "frac_clocks_locked")
+        if not self.available:
+            self.result = dict.fromkeys(keys)
+            return False
+        self._stop.set()
+        self._thread.join()
+        s = self._samples
+        if not s:
+            self.result = dict.fromkeys(keys)
+            return False
+        clk, pw, tmp, fl = zip(*s)
+        fl = [f for f in fl if f is not None]
+        frac = lambda k: (sum(f[k] for f in fl) / len(fl)) if fl else None
+        self.result = {"clk_min_mhz": min(clk), "clk_mean_mhz": sum(clk) / len(clk), "clk_max_mhz": max(clk),
+                       "power_mean_w": sum(pw) / len(pw), "temp_max_c": max(tmp), "n_samples": len(s),
+                       "frac_power_cap": frac("power_cap"), "frac_thermal": frac("thermal"),
+                       "frac_hw_slowdown": frac("hw_slowdown"), "frac_clocks_locked": frac("clocks_locked")}
+        return False
+
+
 def gpu_info(device_index: int = 0) -> dict:
     """GPU name, driver version and UUID (of the GPU PyTorch uses) via NVML; None values when unavailable."""
     empty = {"gpu_name": None, "driver_version": None, "gpu_uuid": None}

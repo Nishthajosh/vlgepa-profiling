@@ -43,7 +43,10 @@ from profiling.nvtx import region
 class VLJEPAPipeline:
     STAGES = ("encoder", "predictor", "y_encoder", "decoder")
 
-    def __init__(self, dtype=torch.bfloat16, device="cpu", predictor_kwargs: dict | None = None):
+    def __init__(self, dtype=torch.bfloat16, device="cpu", predictor_kwargs: dict | None = None,
+                 encoder_mode: str = "eager", decoder_mode: str = "eager"):
+        """encoder_mode: models.encoder.ENCODER_MODES; decoder_mode: eager | static | compiled (Phase 12)."""
+        self.encoder_mode, self.decoder_mode = encoder_mode, decoder_mode
         self.dtype, self.device = dtype, torch.device(device)
         self.predictor_kwargs = predictor_kwargs or {}
         self._encoder = self._predictor = self._y_encoder = self._decoder = None
@@ -65,7 +68,7 @@ class VLJEPAPipeline:
     @property
     def encoder(self) -> XEncoder:
         if self._encoder is None:
-            self._encoder = XEncoder(dtype=self.dtype, device=self.device)
+            self._encoder = XEncoder(dtype=self.dtype, device=self.device, mode=self.encoder_mode)
         return self._encoder
 
     @property
@@ -83,7 +86,7 @@ class VLJEPAPipeline:
     @property
     def decoder(self) -> YDecoder:
         if self._decoder is None:
-            self._decoder = YDecoder(dtype=self.dtype, device=self.device)
+            self._decoder = YDecoder(dtype=self.dtype, device=self.device, mode=self.decoder_mode)
         return self._decoder
 
     def _section(self, name):

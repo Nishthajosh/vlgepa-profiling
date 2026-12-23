@@ -21,7 +21,10 @@ hf_cache/
 # --- Results data (raw measurements & profiler dumps are large) ---
 results/raw/
 results/profiles/
+# cluster logs contain other users' usernames/job names (privacy) - never commit
+results/logs/
 results/**/*.csv
+!results/tables/*.csv
 results/**/*.nsys-rep
 results/**/*.ncu-rep
 results/**/*.json

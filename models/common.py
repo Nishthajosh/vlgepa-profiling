@@ -26,6 +26,30 @@ MODELS = {
 SHARED_DIM = 1536  # VL-JEPA shared embedding space (paper)
 
 
+GEN_MODES = ("eager", "static", "compiled")
+
+
+def generation_kwargs(mode: str) -> dict:
+    """Extra `generate()` arguments per generation mode (Phase 12), used by BOTH the VL-JEPA decoder stand-in and
+    the baseline, so the comparison stays fair. Behaviour of the installed transformers 5.27.1
+    (generation/utils.py): with a static (compileable) cache on CUDA, `_valid_auto_compile_criteria` (l.2463)
+    compiles the per-token decode step via `get_compiled_call` (modeling_utils.py l.4889) while the prefill stays
+    eager; `disable_compile=True` turns that off.
+      eager    - default DynamicCache, no compilation (what the v1 sweep measured)
+      static   - fixed-size KV cache, no compilation
+      compiled - fixed-size KV cache + torch.compile(mode="reduce-overhead") = CUDA graphs per decode step
+    On CPU, "compiled" silently behaves like "static" (transformers only auto-compiles on accelerators)."""
+    from transformers import CompileConfig  # source: PyPI "transformers" (Hugging Face), version 5.27.1
+    if mode == "eager":
+        return {}
+    if mode == "static":
+        return {"cache_implementation": "static", "disable_compile": True}
+    if mode == "compiled":
+        return {"cache_implementation": "static",
+                "compile_config": CompileConfig(mode="reduce-overhead", fullgraph=False, dynamic=False)}
+    raise ValueError(f"generation mode must be one of {GEN_MODES}")
+
+
 def seed_everything(seed: int = 0) -> None:
     """Fix all random seeds so tests and runs are reproducible."""
     random.seed(seed)

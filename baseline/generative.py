@@ -20,17 +20,21 @@ import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.
 from torch import nn  # source: same as torch
 from transformers import AutoTokenizer, LlamaForCausalLM  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
-from models.common import MODELS
+from models.common import MODELS, generation_kwargs
 from models.encoder import XEncoder
 from profiling.nvtx import region
 
 
 class GenerativeBaseline(nn.Module):
     def __init__(self, encoder: XEncoder | None = None, dtype: torch.dtype = torch.bfloat16,
-                 device: torch.device | str = "cpu"):
+                 device: torch.device | str = "cpu", encoder_mode: str = "eager", gen_mode: str = "eager"):
+        """encoder_mode: see models.encoder.ENCODER_MODES; gen_mode: eager | static | compiled
+        (same generation modes as the VL-JEPA decoder stand-in, models.common.generation_kwargs)."""
         super().__init__()
         spec = MODELS["llama"]
-        self.encoder = encoder if encoder is not None else XEncoder(dtype=dtype, device=device)
+        self.gen_mode = gen_mode
+        self._gen_kwargs = generation_kwargs(gen_mode)
+        self.encoder = encoder if encoder is not None else XEncoder(dtype=dtype, device=device, mode=encoder_mode)
         self.lm = LlamaForCausalLM.from_pretrained(spec["id"], revision=spec["revision"], dtype=dtype)
         self.tokenizer = AutoTokenizer.from_pretrained(spec["id"], revision=spec["revision"])
         if self.tokenizer.pad_token is None:
@@ -82,5 +86,5 @@ class GenerativeBaseline(nn.Module):
             mask = torch.cat([q_mask, torch.ones(v_emb.shape[:2], dtype=q_mask.dtype, device=self.device)], 1)
             out = self.lm.generate(inputs_embeds=inputs, attention_mask=mask, max_new_tokens=max_new_tokens,
                                    min_new_tokens=max_new_tokens, do_sample=False,
-                                   pad_token_id=self.tokenizer.pad_token_id)
+                                   pad_token_id=self.tokenizer.pad_token_id, **self._gen_kwargs)
             return out[:, -max_new_tokens:]

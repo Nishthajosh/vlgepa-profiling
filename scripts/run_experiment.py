@@ -15,6 +15,7 @@ import argparse
 import gc
 import itertools
 import os
+import random
 import subprocess
 import sys
 import time
@@ -32,15 +33,36 @@ from profiling.run_config import profile_config  # noqa: E402
 from scripts.profile_once import build_model  # noqa: E402
 
 KEY_COLS = ["system", "frames", "batch", "queries", "decode_rate", "max_new_tokens", "task",
-            "num_labels", "visual_tokens_mode", "dtype", "device_type"]
+            "num_labels", "visual_tokens_mode", "dtype", "device_type", "encoder_mode", "gen_mode", "block"]
+GROUP_KEYS = ("system", "encoder_mode", "gen_mode")   # one model load per group
 
 
-def expand(cfg: dict, pilot: bool, systems: list[str] | None) -> tuple[list[dict], int, int]:
+def _blocks(cfg: dict, d: dict) -> list[dict]:
+    """v2 config: `blocks` = named groups, each with systems, fixed modes and a grid."""
+    rows = []
+    for blk in cfg["blocks"]:
+        keys, values = zip(*blk["grid"].items())
+        for system in blk["systems"]:
+            seen = set()
+            for combo in itertools.product(*values):
+                r = {**d, **blk.get("fixed", {}), "system": system, "block": blk["name"], **dict(zip(keys, combo))}
+                if system == "baseline":
+                    r["decode_rate"] = None
+                sig = tuple(sorted((k, str(v)) for k, v in r.items()))
+                if sig not in seen:                    # baseline has no decode-rate axis -> de-duplicate
+                    seen.add(sig); rows.append(r)
+    return rows
+
+
+def expand(cfg: dict, pilot: bool, systems: list[str] | None, shuffle_seed: int | None = None):
     d = cfg["defaults"]
     if pilot:
         p = cfg["pilot"]
         rows = [{**d, **c} for c in p["configs"]]
         warmup, repeats = p["warmup"], p["repeats"]
+    elif "blocks" in cfg:
+        rows = _blocks(cfg, d)
+        warmup, repeats = d["warmup"], d["repeats"]
     else:
         rows = []
         for system, spec in cfg["sweep"].items():
@@ -50,14 +72,29 @@ def expand(cfg: dict, pilot: bool, systems: list[str] | None) -> tuple[list[dict
         warmup, repeats = d["warmup"], d["repeats"]
     for r in rows:
         r.pop("warmup", None); r.pop("repeats", None)
+        r.setdefault("encoder_mode", "eager"); r.setdefault("gen_mode", "eager"); r.setdefault("block", "v1")
         if r["system"] == "baseline":  # fields that do not apply to the baseline
             r["decode_rate"], r["task"] = None, "generate"
     if systems:
         rows = [r for r in rows if r["system"] in systems]
-    # cheap configurations first (results arrive early; a killed job loses only the expensive tail)
-    sys_order = {s: i for i, s in enumerate(dict.fromkeys(r["system"] for r in rows))}
-    rows.sort(key=lambda r: (sys_order[r["system"]], r["frames"] * r["batch"] * r["queries"],
-                             r["frames"], r["batch"], r["queries"], r.get("decode_rate") or 0))
+    groups = list(dict.fromkeys(tuple(r[k] for k in GROUP_KEYS) for r in rows))
+    if shuffle_seed is None:
+        # v1: cheap configurations first (results arrive early; a killed job loses only the expensive tail)
+        rows.sort(key=lambda r: (groups.index(tuple(r[k] for k in GROUP_KEYS)), r["frames"] * r["batch"] * r["queries"],
+                                 r["frames"], r["batch"], r["queries"], r.get("decode_rate") or 0))
+    else:
+        # v2: random but reproducible order, so problem size is not confounded with time / temperature / neighbours.
+        # Groups (one model load each) are shuffled too; within a group every configuration is shuffled.
+        rng = random.Random(shuffle_seed)
+        rng.shuffle(groups)
+        by_group = {g: [r for r in rows if tuple(r[k] for k in GROUP_KEYS) == g] for g in groups}
+        rows = []
+        for g in groups:
+            part = by_group[g]
+            rng.shuffle(part)
+            rows.extend(part)
+    for i, r in enumerate(rows):
+        r["run_order"] = i
     return rows, warmup, repeats
 
 
@@ -128,12 +165,18 @@ def main():
     ap.add_argument("--max-configs", type=int)
     ap.add_argument("--out", help="CSV path (default results/raw/<pilot|sweep>_<device>.csv)")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--shuffle-seed", type=int, help="randomised, reproducible order (default: config "
+                                                     "defaults.shuffle_seed; none = v1 cheap-first order)")
     a = ap.parse_args()
 
     with open(a.config) as f:
         cfg = yaml.safe_load(f)
     device = resolve_device(a.device)
-    rows, warmup, repeats = expand(cfg, a.pilot, a.systems)
+    seed = a.shuffle_seed if a.shuffle_seed is not None else cfg["defaults"].get("shuffle_seed")
+    rows, warmup, repeats = expand(cfg, a.pilot, a.systems, shuffle_seed=seed)
+    for r in rows:
+        r.pop("shuffle_seed", None)
+        r["shuffle_seed"] = seed
     if a.max_configs:
         rows = rows[: a.max_configs]
     out = a.out or os.path.join("results", "raw", f"{'pilot' if a.pilot else 'sweep'}_{device.type}.csv")
@@ -144,10 +187,12 @@ def main():
     print(f"{len(rows)} configurations, warmup={warmup}, repeats={repeats} -> {out}")
     gpu_warmup(device)
 
-    for system in dict.fromkeys(r["system"] for r in rows):  # keep order, one model at a time
-        todo = [r for r in rows if r["system"] == system]
+    for group in dict.fromkeys(tuple(r[k] for k in GROUP_KEYS) for r in rows):  # keep order, one model at a time
+        system, enc_mode, gen_mode = group
+        todo = [r for r in rows if tuple(r[k] for k in GROUP_KEYS) == group]
+        print(f"=== group {system} | encoder {enc_mode} | generation {gen_mode}: {len(todo)} configurations ===")
         model = build_model(system, parse_dtype(todo[0]["dtype"]), device,
-                            {"visual_tokens": todo[0]["visual_tokens_mode"]})
+                            {"visual_tokens": todo[0]["visual_tokens_mode"]}, encoder_mode=enc_mode, gen_mode=gen_mode)
         for i, r in enumerate(todo, 1):
             r = {**r, "device_type": device.type}
             if a.resume and already_done(out, r):
@@ -173,6 +218,7 @@ def main():
                   f"e2e median={e2e if e2e is None else round(e2e, 1)} ms  cfg={r}")
         del model
         gc.collect()
+        torch._dynamo.reset()          # drop compiled graphs / CUDA graphs of this group before the next model
         if device.type == "cuda":
             torch.cuda.empty_cache()
     print(f"done -> {out}")

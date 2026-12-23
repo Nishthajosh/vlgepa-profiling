@@ -349,3 +349,40 @@ Stopped and reported as required. User decision (A + B):
   FINDINGS.md will list missing kernel-level hardware counters (Tensor Core use, achieved DRAM bandwidth) as a limitation.
 - B: user asks the cluster admins to enable GPU performance counters for non-admin users (or an approved ncu route)
   and to install xcb-util-wm for nsys-ui; ncu runs are added later if access is granted (cluster/ncu.sbatch not yet written).
+
+---
+
+## Decision: action plan, measurement hardening first (2026-12-23)
+
+User shared an action plan (Weeks 1-2: make measurements trustworthy; 2-3: explain costs; 3-6: first optimisation).
+Decisions: **Option 1** - fix measurement problems before analysis; Phases 10 (plots) and 11 (findings) are
+PAUSED (code kept). **torch.compile / CUDA graphs: YES** (reverses the earlier "no").
+Phase 12 (Weeks 1-2) approved: decoder + baseline generation variants (eager / static KV cache / compiled with
+CUDA graphs), encoder ablation at batch 1 (eager / rope cache / + compile / + CUDA graphs), protocol v2
+(randomised order, >=100 repeats, continuous clock/power/throttle sampling, Y-encoder cost every row, campaign
+folders), correctness tests, re-measure ~150 key configs. Admin request extended with "lock GPU clocks".
+Phase 9 job 8010 (eager profiles) continues and becomes the "before" reference.
+
+---
+
+## Phase 12 — code complete, laptop-verified (2026-12-23)
+
+12.1 Generation modes (`models.common.generation_kwargs`, used by BOTH the decoder stand-in and the baseline):
+eager / static (cache_implementation="static", disable_compile) / compiled (static + CompileConfig(mode=
+"reduce-overhead") = CUDA graphs on the decode step; prefill stays eager). Read from installed transformers 5.27.1:
+generation/utils.py `_valid_auto_compile_criteria` l.2463, compiled call l.3201-3202, modeling_utils.py
+`get_compiled_call` l.4889.
+12.2 Encoder modes (`models/encoder.py`, `models/rope_cache.py`): eager / rope_cache / +compile / +cudagraphs.
+V-JEPA 2 rebuilds RoPE tables in every attention layer on every call (modeling_vjepa2.py l.180-204, forward
+l.296+); rope_cache computes them once per (token count, dims, dtype, device) with the same ops.
+12.3 Protocol v2: shuffled reproducible order (seed 2026, `run_order` per row), 100 repeats, 10 warm-ups,
+`first_call_ms` (compile/capture), GpuSampler (50 ms: SM clock min/mean/max, power, temperature, fraction of
+samples with power cap / thermal / HW slowdown / locked clocks), Y-encoder cold+warm per VL-JEPA row (outside the
+timed loop), one model load per (system, encoder_mode, gen_mode) group + torch._dynamo.reset() between groups,
+campaign output results/raw/v2/. Config: configs/experiments_v2.yaml (158 configs: key_eager 72, key_compiled 72,
+abl_rope 3, abl_compile 3, abl_static 8). Job: cluster/sweep_v2.sbatch with preflight (triton import + GPU tests).
+12.4 Tests: tests/test_optimized.py on tiny random V-JEPA 2 / Llama models - rope cache BIT-IDENTICAL (fp32 and bf16,
+4 and 8 frames), static cache = same greedy tokens as dynamic; GPU-only: compiled/CUDA-graph encoder within 2%
+relative error, compiled generation same first tokens. Laptop: 37 passed, 7 GPU-only skipped. Real-model v2 smoke
+run on CPU (2 configs): all new fields populated; sampler empty on CPU as designed.
+Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), tests/test_analysis.py (7 passed).
