@@ -53,3 +53,33 @@ def test_profile_config_adaptive_on_dummy():
     assert row["warmup_last_ms"] > 0
     assert "sm_clock_mhz_before" in row and "end_to_end__p95_ms" in row
     print(f"\nadaptive repeats chosen: {row['repeats']} (last warm-up {row['warmup_last_ms']:.1f} ms)")
+
+
+def test_reset_generation_state_per_mode():
+    """Phase 12.5c: caches cleared (and compiler reset) only in static/compiled generation modes."""
+    from scripts.run_experiment import reset_generation_state
+
+    class Runner:
+        def __init__(self):
+            self.caches = {(1, 10): "cache"}
+
+    class Decoder:
+        def __init__(self):
+            self._gen = Runner()
+
+    class Pipe:                      # VL-JEPA-like: decoder built lazily
+        def __init__(self, with_decoder):
+            self._decoder = Decoder() if with_decoder else None
+
+    class Base:                      # baseline-like
+        def __init__(self):
+            self._gen = Runner()
+
+    calls = []
+    reset = lambda: calls.append("reset")
+    b = Base()
+    assert reset_generation_state(b, "eager", reset) is False and b._gen.caches and calls == []
+    assert reset_generation_state(b, "static", reset) is True and b._gen.caches == {} and calls == []
+    p = Pipe(True)
+    assert reset_generation_state(p, "compiled", reset) is True and p._decoder._gen.caches == {} and calls == ["reset"]
+    assert reset_generation_state(Pipe(False), "compiled", reset) is True and calls == ["reset", "reset"]

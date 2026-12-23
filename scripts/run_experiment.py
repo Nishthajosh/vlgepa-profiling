@@ -156,6 +156,34 @@ def already_done(path: str, row: dict) -> bool:
     return len(df) > 0
 
 
+def generation_runners(model) -> list:
+    """GenerationRunner objects of a built model (baseline: model._gen; VL-JEPA: decoder._gen if the decoder exists)."""
+    found = []
+    if getattr(model, "_gen", None) is not None:
+        found.append(model._gen)
+    dec = getattr(model, "_decoder", None)
+    if dec is not None and getattr(dec, "_gen", None) is not None:
+        found.append(dec._gen)
+    return found
+
+
+def reset_generation_state(model, gen_mode: str, reset_fn=None) -> bool:
+    """Phase 12.5c: before EVERY configuration in static/compiled generation mode, drop the persistent KV caches
+    (and, in compiled mode, compiled graphs + CUDA-graph memory pools). Otherwise caches/pools of earlier shapes stay
+    allocated: spurious OOMs and a peak_allocated_mb that includes other configurations. The model stays loaded.
+    Returns True if anything was reset."""
+    if gen_mode not in ("static", "compiled"):
+        return False
+    for runner in generation_runners(model):
+        runner.caches.clear()
+    if gen_mode == "compiled":
+        (reset_fn or torch._dynamo.reset)()
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="configs/experiments.yaml")
@@ -198,6 +226,7 @@ def main():
             if a.resume and already_done(out, r):
                 print(f"[{system} {i}/{len(todo)}] skip (done): {r}")
                 continue
+            reset_generation_state(model, gen_mode)     # per-configuration memory/compile isolation (12.5c)
             seed_everything(0)
             t0 = time.time()
             try:

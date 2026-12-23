@@ -440,3 +440,10 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
   efficient than eager flash attention at large batch). Success criterion "compiled <= eager everywhere" NOT met for the
   baseline at large batch -> report each system's BEST mode per configuration (min over gen modes) for the fair comparison.
 - First call (compile + capture) costs 1.7-16 s per new shape: a deployment cost, reported separately.
+
+### Phase 12.5c — re-measure compiled/static generation (code, 2026-12-24)
+- `scripts/run_experiment.py`: `reset_generation_state()` before every configuration in static/compiled generation
+  mode (clears persistent KV caches; compiled: torch._dynamo.reset() -> drops graphs + CUDA-graph pools). Keeps memory
+  and peak_allocated_mb per configuration clean; model stays loaded. Unit test in tests/test_runner.py.
+- `configs/experiments_v2b.yaml` (key_compiled + abl_static, 80 configs, same seed), `cluster/sweep_v2b.sbatch`
+  (-> results/raw/v2/sweep_v2b.csv). Tests: 18 passed, 3 GPU-only skipped.
