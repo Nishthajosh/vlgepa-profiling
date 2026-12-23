@@ -386,3 +386,11 @@ abl_rope 3, abl_compile 3, abl_static 8). Job: cluster/sweep_v2.sbatch with pref
 relative error, compiled generation same first tokens. Laptop: 37 passed, 7 GPU-only skipped. Real-model v2 smoke
 run on CPU (2 configs): all new fields populated; sampler empty on CPU as designed.
 Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), tests/test_analysis.py (7 passed).
+
+### Phase 12 — preflight failure, job 8013 (2026-12-23)
+- Preflight 2 failed (3 compiled-mode tests): Triton builds its `cuda_utils.so` helper with `$CC`, which was
+  `nvc` (nvhpc-25.1, inherited from the login shell by sbatch). `nvc` rejects `-Wno-psabi` -> InductorError.
+  Eager / rope_cache / static-cache tests passed on the GPU. No measurements were taken.
+- Fix: `cluster/env.sh` sets `CC`/`CXX` to gcc/g++ when present; `sweep_v2.sbatch` preflight 0 prints the
+  compiler and stops if it is not gcc/clang. Job 8012 (8 CPUs) was cancelled before preflight finished; v2 now uses 16 CPUs.
+- Profiling job 8010 finished: "failed steps: none".

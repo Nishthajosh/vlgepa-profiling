@@ -3,6 +3,7 @@
 # Submit from the project root, one job at a time:   sbatch cluster/sweep_v2.sbatch
 # Resubmit the SAME command if it stops: --resume skips configurations already in results/raw/v2/sweep_v2.csv.
 # Preflight (stops the job before any measurement if it fails):
+#   0. a gcc/clang C compiler in $CC (Triton cannot use nvhpc's nvc)
 #   1. Triton importable (needed by torch.compile on GPU)
 #   2. tests/test_optimized.py on the GPU: compiled / CUDA-graph encoder and compiled generation match eager
 #SBATCH --job-name=vljepa-sweep-v2
@@ -21,6 +22,11 @@ source cluster/env.sh
 bash cluster/record_node.sh
 nvidia-smi --query-gpu=clocks.applications.graphics,clocks.max.sm --format=csv   # locked clocks? (admin setting)
 
+echo ">>> preflight 0: C compiler for Triton (must be gcc/clang, not nvc)"
+case "$(basename "${CC:-none}")" in
+  gcc*|clang*|cc) echo "CC=$CC"; "$CC" --version | head -n 1 ;;
+  *) echo "ERROR: CC='${CC:-unset}' is not gcc/clang and no gcc was found on this node -> torch.compile cannot work."; exit 1 ;;
+esac
 echo ">>> preflight 1: triton"
 python -c "import triton, torch; print('triton', triton.__version__, '| torch', torch.__version__)"
 echo ">>> preflight 2: optimised-variant correctness on GPU"

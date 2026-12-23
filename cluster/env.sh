@@ -23,3 +23,11 @@ export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-0}"
 export TOKENIZERS_PARALLELISM=false
 export PYTHONUNBUFFERED=1        # print progress lines immediately (otherwise logs update in ~4 KB bursts)
 # CUDA_VISIBLE_DEVICES is set by SLURM to the allocated GPU and is deliberately left untouched.
+
+# C compiler for torch.compile / Triton: on first use Triton builds a small C helper with $CC.
+# The nvhpc module (loaded for nsys, or left loaded in a login shell and copied into the job by sbatch)
+# sets CC=nvc, which rejects gcc options (-Wno-psabi) -> every compiled mode fails. Prefer GNU gcc.
+if command -v gcc >/dev/null 2>&1; then
+    export CC="$(command -v gcc)"
+    command -v g++ >/dev/null 2>&1 && export CXX="$(command -v g++)"
+fi
