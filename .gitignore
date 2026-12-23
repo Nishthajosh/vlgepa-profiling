@@ -18,17 +18,16 @@ hf_token*
 .cache/
 hf_cache/
 
-# --- Results data (raw measurements & profiler dumps are large) ---
-results/raw/
-results/profiles/
-# cluster logs contain other users' usernames/job names (privacy) - never commit
-results/logs/
-results/**/*.csv
+# --- Results: ignore EVERYTHING under results/ except figures, summary tables and the folder marker ---
+# (raw data, profiler dumps and cluster logs are large; logs contain other users' usernames/job names)
+results/*
+!results/.gitkeep
+!results/figures/
+!results/tables/
+results/tables/*
 !results/tables/*.csv
 results/**/*.nsys-rep
 results/**/*.ncu-rep
-results/**/*.json
-!results/.gitkeep
 
 # --- Python / tooling ---
 __pycache__/
