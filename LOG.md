@@ -337,3 +337,15 @@ that the old hook behaviour fails this check (TypeError: input must be Tensor, n
 Also: `nsys-ui` cannot start on the login node (missing system library libxcb-icccm.so.4 for the Qt GUI) - viewing
 options: `nsys stats` text (already in the job), Nsight Systems desktop app on the laptop, or ask admins for
 xcb-util-wm. Duplicate profiling job 8008 was submitted; ncu probe 8005 result still to be read.
+
+---
+
+## Phase 9 — ncu decision (2026-12-23)
+
+ncu probe job 8005: `NCU_PROBE: BLOCKED (ERR_NVGPUCTRPERM - performance counters restricted to admins)`.
+Stopped and reported as required. User decision (A + B):
+- A: continue Phase 9 WITHOUT ncu - PyTorch Profiler (per-component ops + profiler FLOPs), Nsight Systems timelines
+  (job 8010, re-submitted after the NVTX hook fix bf82537), sweep-based achieved TFLOP/s, analytical roofline.
+  FINDINGS.md will list missing kernel-level hardware counters (Tensor Core use, achieved DRAM bandwidth) as a limitation.
+- B: user asks the cluster admins to enable GPU performance counters for non-admin users (or an approved ncu route)
+  and to install xcb-util-wm for nsys-ui; ncu runs are added later if access is granted (cluster/ncu.sbatch not yet written).
