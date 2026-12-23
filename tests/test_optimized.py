@@ -10,7 +10,7 @@ import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.
 from transformers import LlamaConfig, LlamaForCausalLM, VJEPA2Config, VJEPA2Model  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
 from models import rope_cache
-from models.common import generation_kwargs
+from models.common import GenerationRunner, generation_kwargs
 from models.encoder import apply_encoder_mode
 
 
@@ -60,19 +60,46 @@ def test_rope_cache_other_frame_counts():
     assert len(rope_cache._TABLES) == 2
 
 
-def _gen(lm, mode, device="cpu"):
-    torch.manual_seed(2)
-    emb = torch.randn(3, 4, lm.config.hidden_size, device=device, dtype=lm.dtype)
-    mask = torch.ones(3, 4, dtype=torch.long, device=device)
+def _gen(lm, mode, device="cpu", runner=None, batch=3, seed=2):
+    """Same code path as the models: GenerationRunner (persistent StaticCache in static/compiled modes)."""
+    runner = runner or GenerationRunner(lm, mode)
+    torch.manual_seed(seed)
+    emb = torch.randn(batch, 4, lm.config.hidden_size, device=device, dtype=lm.dtype)
+    mask = torch.ones(batch, 4, dtype=torch.long, device=device)
     with torch.inference_mode():
-        return lm.generate(inputs_embeds=emb, attention_mask=mask, max_new_tokens=8, min_new_tokens=8,
-                           do_sample=False, pad_token_id=0, **generation_kwargs(mode))[:, -8:]
+        return runner.generate(emb, mask, 8, min_new_tokens=8, do_sample=False, pad_token_id=0)[:, -8:]
 
 
 def test_static_cache_same_tokens_as_dynamic():
     lm = tiny_lm()
     eager, static = _gen(lm, "eager"), _gen(lm, "static")
     assert eager.shape == (3, 8) and torch.equal(eager, static)
+
+
+def _cache_ptrs(cache):
+    return [(l.keys.data_ptr(), l.values.data_ptr()) for l in cache.layers]
+
+
+def test_persistent_static_cache_reused_and_reset_correctly():
+    """Phase 12.5: the SAME cache tensors (same data pointers) serve consecutive calls of one shape, results stay
+    identical to the dynamic cache on every call (reset() works), and a new shape gets its own cache."""
+    lm = tiny_lm()
+    runner = GenerationRunner(lm, "static")
+    ref_a, ref_b = _gen(lm, "eager", seed=2), _gen(lm, "eager", seed=5)
+    first = _gen(lm, "static", runner=runner, seed=2)
+    ptrs = _cache_ptrs(next(iter(runner.caches.values())))
+    second = _gen(lm, "static", runner=runner, seed=5)                  # different inputs, same shape
+    third = _gen(lm, "static", runner=runner, seed=2)
+    assert torch.equal(first, ref_a) and torch.equal(second, ref_b) and torch.equal(third, ref_a)
+    assert len(runner.caches) == 1 and _cache_ptrs(next(iter(runner.caches.values()))) == ptrs
+    _gen(lm, "static", runner=runner, batch=2)
+    assert len(runner.caches) == 2
+
+
+def test_eager_mode_passes_no_cache():
+    runner = GenerationRunner(tiny_lm(), "eager")
+    _gen(runner.lm, "eager", runner=runner)
+    assert runner.caches == {} and "cache_implementation" not in runner._kwargs
 
 
 def test_generation_modes_reject_unknown():
@@ -135,7 +162,8 @@ def test_compiled_modes_build_rope_tables_outside_the_graph(monkeypatch):
 def test_compiled_generation_first_tokens_match():
     lm = tiny_lm("cuda", torch.bfloat16)
     eager = _gen(lm, "eager", "cuda")
-    for _ in range(2):                                    # compile on first call, replay on second
-        comp = _gen(lm, "compiled", "cuda")
+    runner = GenerationRunner(lm, "compiled")             # one runner = one persistent cache, like the models
+    for _ in range(3):                                    # compile on first call, replay afterwards
+        comp = _gen(lm, "compiled", "cuda", runner=runner)
     assert comp.shape == eager.shape
     assert torch.equal(comp[:, :2], eager[:, :2])         # bf16: later tokens may legitimately diverge

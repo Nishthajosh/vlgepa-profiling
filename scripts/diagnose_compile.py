@@ -46,11 +46,14 @@ class LimitHits(logging.Handler):
     def __init__(self):
         super().__init__(level=logging.DEBUG)
         self.n = 0
+        self.rerecords = 0          # CUDA-graph re-recordings (Phase 12.5b: should only happen during warm-up)
 
     def emit(self, record):
         msg = record.getMessage()
         if "recompile_limit" in msg or "cache_size_limit" in msg:
             self.n += 1
+        if "Re-recording" in msg:
+            self.rerecords += 1
 
 
 def dynamo_counts(hits: LimitHits) -> dict:
@@ -60,7 +63,7 @@ def dynamo_counts(hits: LimitHits) -> dict:
             "graph_breaks": sum(counters.get("graph_break", {}).values()),
             "recompiles": sum(counters.get("recompiles", {}).values()) if "recompiles" in counters else 0,
             "cudagraph_skips": counters.get("inductor", {}).get("cudagraph_skips", 0),
-            "limit_hits": hits.n}
+            "limit_hits": hits.n, "rerecords": hits.rerecords}
 
 
 def set_recompile_limit(n: int):
@@ -149,7 +152,7 @@ def main():
         print("*** CPU run - CORRECTNESS CHECK ONLY ('compiled' behaves like 'static' on CPU) ***")
 
     hits = LimitHits()
-    logging.getLogger("torch._dynamo").addHandler(hits)
+    logging.getLogger("torch").addHandler(hits)       # dynamo + inductor/cudagraph (TORCH_LOGS artifacts) records
     build = lambda system, dtype, device, gen_mode: build_model(system, dtype, device,
                                                                  {"visual_tokens": "all"}, gen_mode=gen_mode)
     rows = []
@@ -161,7 +164,7 @@ def main():
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     df.to_csv(a.out, index=False)
     cols = ["strategy", "system", "frames", "batch", "queries", "status", "end_to_end__median_ms",
-            "first_call_ms", "d_unique_graphs", "d_graph_breaks", "d_recompiles", "d_cudagraph_skips", "d_limit_hits"]
+            "first_call_ms", "d_unique_graphs", "d_graph_breaks", "d_recompiles", "d_cudagraph_skips", "d_limit_hits", "d_rerecords"]
     print("\n=== summary ===")
     print(df[[c for c in cols if c in df]].to_string(index=False))
     print(f"\nwritten -> {a.out}")

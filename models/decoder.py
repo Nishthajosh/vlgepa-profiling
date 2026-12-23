@@ -18,7 +18,7 @@ import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.
 from torch import nn  # source: same as torch
 from transformers import AutoModelForCausalLM, AutoTokenizer  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
-from models.common import MODELS, SHARED_DIM, generation_kwargs
+from models.common import MODELS, SHARED_DIM, GenerationRunner, generation_kwargs
 
 
 class YDecoder(nn.Module):
@@ -36,6 +36,7 @@ class YDecoder(nn.Module):
         self.prefix_proj = nn.Linear(in_dim, hidden * num_prefix_tokens, dtype=dtype)  # UNTRAINED
         self.dtype = dtype
         self.to(device).eval().requires_grad_(False)
+        self._gen = GenerationRunner(self.lm, mode)   # persistent KV cache in static/compiled modes
 
     @property
     def device(self) -> torch.device:
@@ -51,9 +52,8 @@ class YDecoder(nn.Module):
         B = embedding.shape[0]
         prefix = self.prefix_proj(embedding.to(self.device, self.dtype)).view(B, self.num_prefix_tokens, -1)
         mask = torch.ones(B, self.num_prefix_tokens, dtype=torch.long, device=self.device)
-        out = self.lm.generate(inputs_embeds=prefix, attention_mask=mask, max_new_tokens=max_new_tokens,
-                               min_new_tokens=max_new_tokens, do_sample=False,
-                               pad_token_id=self.tokenizer.eos_token_id, **self._gen_kwargs)
+        out = self._gen.generate(prefix, mask, max_new_tokens, min_new_tokens=max_new_tokens, do_sample=False,
+                              pad_token_id=self.tokenizer.eos_token_id)
         return out[:, -max_new_tokens:]
 
     def to_text(self, ids: torch.Tensor) -> list[str]:

@@ -20,7 +20,7 @@ import torch  # source: https://download.pytorch.org/whl/cpu "torch", version 2.
 from torch import nn  # source: same as torch
 from transformers import AutoTokenizer, LlamaForCausalLM  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
-from models.common import MODELS, generation_kwargs
+from models.common import MODELS, GenerationRunner, generation_kwargs
 from models.encoder import XEncoder
 from profiling.nvtx import region
 
@@ -44,6 +44,7 @@ class GenerativeBaseline(nn.Module):
         self.dtype = dtype
         self.lm.to(device).eval().requires_grad_(False)
         self.visual_proj.to(device).requires_grad_(False)
+        self._gen = GenerationRunner(self.lm, gen_mode)   # persistent KV cache in static/compiled modes
         self.timer = None
 
     @property
@@ -84,7 +85,6 @@ class GenerativeBaseline(nn.Module):
             # left padding lives inside the query block, so put [query | visual] to keep padding on the left
             inputs = torch.cat([q_emb, v_emb], 1)
             mask = torch.cat([q_mask, torch.ones(v_emb.shape[:2], dtype=q_mask.dtype, device=self.device)], 1)
-            out = self.lm.generate(inputs_embeds=inputs, attention_mask=mask, max_new_tokens=max_new_tokens,
-                                   min_new_tokens=max_new_tokens, do_sample=False,
-                                   pad_token_id=self.tokenizer.pad_token_id, **self._gen_kwargs)
+            out = self._gen.generate(inputs, mask, max_new_tokens, min_new_tokens=max_new_tokens, do_sample=False,
+                                  pad_token_id=self.tokenizer.pad_token_id)
             return out[:, -max_new_tokens:]

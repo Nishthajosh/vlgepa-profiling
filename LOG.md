@@ -411,3 +411,18 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
 - Added `scripts/diagnose_compile.py` (strategies eager_ref / shared (+8 filler shapes) / fresh / shared_limit64,
   latency + dynamo counters + recompile-limit hits), `cluster/diag_compile.sbatch` (TORCH_LOGS recompiles,
   graph_breaks, cudagraphs), `tests/test_diagnose_compile.py` (5 passed). Encoder stays eager in all runs.
+
+### Phase 12.5 diagnostic result (job 8023) + Phase 12.5b fix (2026-12-24)
+- Job 8023 (ms/call, 8 frames): eager_ref baseline b1/b32/b4q8 = 132/874/677, VL-JEPA decode b1/b4 = 195/222;
+  shared = 150/855/656 and 238/265 (hit recompile_limit 8 -> ran uncompiled); fresh = 621/1075/980 and 749/769;
+  shared_limit64 = 392/1084/1232 and 746/771. Compiled generation was 1.2-4.7x SLOWER than eager.
+- Cause 1: dynamo recompile_limit (8) hit when one model sees many batch sizes (log: "hit config.recompile_limit (8)",
+  guard "input_ids size mismatch at index 0").
+- Cause 2 (main): "Re-recording ... reason=static input data pointer changed" ~5700x: cache_implementation="static"
+  makes generate() allocate a NEW StaticCache per call; its tensors are CUDA-graph static inputs -> re-record every call.
+  (My earlier guess - missing cudagraph_mark_step_begin - was wrong.)
+- Fix: models.common.GenerationRunner: one persistent StaticCache per (batch, max_cache_len), reset() in place before
+  each call, passed as `cache=` (no cache_implementation); compiled mode raises recompile_limit to 64. Used by the
+  VL-JEPA decoder and the baseline (same treatment). Eager mode unchanged. New tests: same data pointers across
+  calls, tokens identical to the dynamic cache on every call. CPU: 13 passed, 3 GPU-only skipped.
+- All v2 `static`/`compiled` generation numbers are superseded (measured with a per-call cache).
