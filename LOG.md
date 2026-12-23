@@ -394,3 +394,10 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
 - Fix: `cluster/env.sh` sets `CC`/`CXX` to gcc/g++ when present; `sweep_v2.sbatch` preflight 0 prints the
   compiler and stops if it is not gcc/clang. Job 8012 (8 CPUs) was cancelled before preflight finished; v2 now uses 16 CPUs.
 - Profiling job 8010 finished: "failed steps: none".
+- Job 8015: compiler fix worked (gcc 8.5.0), 7/8 preflight tests passed. `rope_cache+cudagraphs` failed:
+  "accessing tensor output of CUDAGraphs that has been overwritten" - the RoPE tables were built inside the
+  CUDA graph (graph-private memory) on the first call and overwritten by the next replay.
+- Fix: `apply_encoder_mode` (compiled modes) runs the plain module once per new input shape before the compiled
+  one, so tables are built in ordinary memory (warm-up only, never timed); tables marked static-address on CUDA;
+  `rope_cache` raises if a table would be built while compiling. New CPU test for the wrapper; GPU test now does
+  5 replays and checks the tables are unchanged. CPU: 6 passed, 3 GPU-only skipped.

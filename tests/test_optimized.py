@@ -92,12 +92,43 @@ def test_compiled_encoder_matches_eager(mode):
     enc = tiny_encoder("cuda", torch.bfloat16)          # same seed -> same weights
     run = apply_encoder_mode(enc, mode)
     with torch.inference_mode():
-        for _ in range(3):                               # compile + capture + replay
+        for _ in range(5):                               # prefill + compile + capture + several replays
             if mode.endswith("cudagraphs"):
                 torch.compiler.cudagraph_mark_step_begin()
             out = run(pixel_values_videos=x).last_hidden_state.float().clone()
     rel = ((out - ref).norm() / ref.norm()).item()
     assert rel < 2e-2, f"{mode}: relative difference {rel:.4f}"
+    # the cached tables must survive the replays unchanged (job 8015: CUDA-graph replays overwrote them)
+    stored = {k: [t.clone() for pair in v for t in pair] for k, v in rope_cache._TABLES.items()}
+    rope_cache.clear()
+    with torch.inference_mode():
+        enable_check = tiny_encoder("cuda", torch.bfloat16)
+        rope_cache.enable_rope_cache(enable_check)
+        enable_check(pixel_values_videos=x)
+    for k, tabs in stored.items():
+        fresh = [t for pair in rope_cache._TABLES[k] for t in pair]
+        assert all(torch.equal(a, b) for a, b in zip(tabs, fresh)), f"{mode}: rope tables changed during replays"
+
+
+def test_compiled_modes_build_rope_tables_outside_the_graph(monkeypatch):
+    """CPU check of the wrapper logic: when the compiled callable is first reached, the tables already exist."""
+    seen = []
+
+    def fake_compile(module, **kw):
+        def compiled(**kwargs):
+            seen.append(len(rope_cache._TABLES))
+            return module(**kwargs)
+        return compiled
+
+    monkeypatch.setattr(torch, "compile", fake_compile)
+    rope_cache.clear()
+    enc = tiny_encoder()
+    run = apply_encoder_mode(enc, "rope_cache+cudagraphs")
+    with torch.inference_mode():
+        for frames in (8, 8, 4):
+            run(pixel_values_videos=video(frames=frames))
+    assert len(seen) == 3 and all(n > 0 for n in seen)
+    assert len(rope_cache._TABLES) == 2          # one entry per token count (8 and 4 frames)
 
 
 @pytest.mark.gpu

@@ -39,11 +39,17 @@ def _cached_apply(self, qk: torch.Tensor, pos_ids):
     key = (N, self.grid_size, self.d_dim, self.h_dim, self.w_dim, qk.dtype, qk.device)
     tabs = _TABLES.get(key)
     if tabs is None:
+        if torch.compiler.is_compiling():
+            raise RuntimeError("rope_cache: tables must be built before compiling (see models.encoder."
+                               "apply_encoder_mode); building them inside a CUDA graph corrupts them on replay")
         d_mask, h_mask, w_mask = self._orig_get_position_ids(_dummy(N, qk.device))
         tabs = (_table(d_mask, self.d_dim, qk.dtype, qk.device),
                 _table(h_mask, self.h_dim, qk.dtype, qk.device),
                 _table(w_mask, self.w_dim, qk.dtype, qk.device))
         _TABLES[key] = tabs
+        if qk.is_cuda:   # fixed address -> CUDA graphs read the tables in place instead of copying them each replay
+            for t in (t for pair in tabs for t in pair):
+                torch._dynamo.mark_static_address(t)
     s = 0
     parts = []
     for (cos, sin), dim in zip(tabs, (self.d_dim, self.h_dim, self.w_dim)):

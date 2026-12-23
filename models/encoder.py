@@ -41,8 +41,24 @@ def apply_encoder_mode(encoder_module: nn.Module, mode: str):
     enable_rope_cache(encoder_module)
     if mode == "rope_cache":
         return encoder_module
-    return torch.compile(encoder_module, mode="reduce-overhead" if mode.endswith("cudagraphs") else None,
-                         dynamic=False)
+    compiled = torch.compile(encoder_module, mode="reduce-overhead" if mode.endswith("cudagraphs") else None,
+                             dynamic=False)
+    seen_shapes = set()
+
+    def run(**kwargs):
+        # The RoPE tables must be built OUTSIDE the compiled graph: with CUDA graphs, a tensor created inside the
+        # graph lives in the graph's private memory pool and is overwritten by the next replay (seen on the L40S,
+        # job 8015: "accessing tensor output of CUDAGraphs that has been overwritten"). So the first call for each
+        # new input shape runs the plain module once (fills models.rope_cache._TABLES in ordinary memory), then
+        # the compiled module. This happens during warm-up only; it is never inside a timed call.
+        shape = tuple(kwargs["pixel_values_videos"].shape)
+        if shape not in seen_shapes:
+            encoder_module(**kwargs)
+            seen_shapes.add(shape)
+        return compiled(**kwargs)
+
+    run.compiled = compiled
+    return run
 
 
 class XEncoder(nn.Module):
