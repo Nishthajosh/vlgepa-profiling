@@ -426,3 +426,17 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
   VL-JEPA decoder and the baseline (same treatment). Eager mode unchanged. New tests: same data pointers across
   calls, tokens identical to the dynamic cache on every call. CPU: 13 passed, 3 GPU-only skipped.
 - All v2 `static`/`compiled` generation numbers are superseded (measured with a per-call cache).
+
+### Phase 12.5b report — fix verified (job 8024, 2026-12-24)
+- GPU preflight: 11 passed (incl. persistent-cache tests). CUDA-graph re-recordings: 0 (job 8023: ~5700).
+  Recompile-limit hits: 0. No graph breaks. Duplicate job 8025 cancelled before measuring.
+- ms/call, 8 frames (eager_ref | compiled, all three compiled strategies within 0.5 % of each other):
+  baseline b1 q1 132.5 | 103.8 (1.28x faster); baseline b32 q1 875.0 | 1000 (14 % slower);
+  baseline b4 q8 678.3 | 796 (17 % slower); VL-JEPA decode b1 194.5 | 74.3 (2.6x); VL-JEPA decode b4 222.6 | 107.6 (2.1x).
+- Conclusions: (1) fix works - compiled decoding is now a real CUDA-graph replay; (2) one model per group + recompile
+  limit 64 (shared_limit64) is as good as recompiling per configuration -> keep the sweep structure;
+  (3) for the baseline at >= 32 sequences per call compiled is SLOWER than eager (GPU-bound there, CUDA graphs cannot
+  help; cause of the extra 14-17 % not yet identified - hypothesis: the compiled/static-cache attention path is less
+  efficient than eager flash attention at large batch). Success criterion "compiled <= eager everywhere" NOT met for the
+  baseline at large batch -> report each system's BEST mode per configuration (min over gen modes) for the fair comparison.
+- First call (compile + capture) costs 1.7-16 s per new shape: a deployment cost, reported separately.
