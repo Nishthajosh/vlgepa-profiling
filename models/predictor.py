@@ -40,6 +40,7 @@ from torch import nn  # source: same as torch
 from transformers import AutoTokenizer, LlamaModel  # source: PyPI "transformers" (Hugging Face), version 5.27.1
 
 from models.common import MODELS, SHARED_DIM
+from profiling.nvtx import region
 
 
 class Predictor(nn.Module):
@@ -143,9 +144,12 @@ class Predictor(nn.Module):
     def forward(self, visual: torch.Tensor, query_ids: torch.Tensor, query_mask: torch.Tensor,
                 return_hidden: bool = False):
         """visual [B,N,1024], query_ids/mask [B,L] -> predicted embedding [B,1536]."""
-        x, key_mask = self.build_inputs(visual, query_ids, query_mask)
-        h = self.run_layers(x, key_mask)
-        m = key_mask.unsqueeze(-1).to(h.dtype)
-        pooled = (h * m).sum(1) / m.sum(1).clamp(min=1)  # mean over non-padding tokens
-        out = self.out_proj(pooled)
+        with region("predictor.inputs"):        # visual projection + query embedding + concat
+            x, key_mask = self.build_inputs(visual, query_ids, query_mask)
+        with region("predictor.layers"):        # 8 bidirectional Llama layers
+            h = self.run_layers(x, key_mask)
+        with region("predictor.pool"):          # mean-pool + 2048->1536 projection
+            m = key_mask.unsqueeze(-1).to(h.dtype)
+            pooled = (h * m).sum(1) / m.sum(1).clamp(min=1)  # mean over non-padding tokens
+            out = self.out_proj(pooled)
         return (out, h) if return_hidden else out

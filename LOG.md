@@ -295,3 +295,29 @@ Phase 9 viewing: MobaXterm X11 forwarding works (`DISPLAY=localhost:11.0`); `nsy
 `module load nvhpc-25.1` (`/apps/codes/nvidia/hpc_sdk/Linux_x86_64/25.1/compilers/bin/`), full installs under
 `.../25.1/profilers/{Nsight_Systems,Nsight_Compute}`. Plan: record with nsys/ncu inside sbatch on a GPU node;
 view with the GUIs on the login node (or `nsys stats` text tables). ncu counters still admin-only.
+
+---
+
+## Phase 8 (GPU) sweep finished (2026-12-23)
+
+`results/raw/sweep_cuda.csv` on the cluster: 385 lines = 384 configurations + header; `grep "] error"` = 0.
+Detailed check (status counts, OOM, noise) pending once the CSV is copied to the laptop.
+
+## Phase 9 — laptop preparation (2026-12-22/23), approved by user
+
+- `profiling/nvtx.py`: labels OFF by default; `region(name)` → NVTX range and/or `torch.profiler.record_function`;
+  `annotate_submodules` → NVTX hooks around every attention/MLP block ("encoder.attn", "predictor.mlp", ...).
+  Pipeline/baseline `_section` now = timer section + region; predictor sub-regions (inputs / layers / pool);
+  pipeline `predictor.tokenize`; baseline split into `forward` + `generate_from_visual` (same behaviour).
+- `scripts/profile_deep.py`: presets P1–P6; `--mode torch` (per-component top-25 ops, profiler FLOPs, achieved
+  TFLOP/s, Chrome trace) and `--mode nsys` (warm-up, cudaProfilerStart/Stop around measured iterations).
+- `cluster/profile.sbatch` (P1–P6: torch + nsys + `nsys stats`), `cluster/ncu_probe.sbatch` (ERR_NVGPUCTRPERM check).
+- `cluster/env.sh`: `PYTHONUNBUFFERED=1` (logs updated line by line; small addition beyond plan).
+- `tests/test_nvtx.py` (4) — and `test_cpu_peak_memory_sees_allocation` now runs in a fresh process: inside a long
+  test session it reported 41 MB instead of 256 MB because freed memory is reused without RSS growth (order-
+  dependent; CPU-only measurement artifact). Fast tests: 17 passed, 4 GPU-only skipped.
+- CPU correctness run of profile_deep (P3 torch + nsys path, P5 torch): OK. Attention backend = sdpa for all models
+  (encoder slowness is NOT an eager-attention fallback). Profiler-counted matmul FLOPs match the analytical
+  linear-layer estimates: encoder 618.7 GFLOP (est. 0.62 T), predictor 1016.5 GFLOP (est. 1.01 T), baseline
+  generate 2036.6 GFLOP (est. prefill 2.02 T + 4 decode steps).
+- Decision: no torch.compile / CUDA graphs (eager mode only); user declined a compiled-model follow-up.

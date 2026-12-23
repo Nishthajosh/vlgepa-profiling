@@ -443,6 +443,12 @@ counters are currently admin-only on the cluster.
 - **Reproducibility:** fixed seeds; every CSV row records GPU, driver, CUDA, torch, transformers, SLURM job and
   node. Every job logs which other jobs share the node (a noise source).
 - **Validity:** laptop CPU runs are labelled `correctness_only` and are never reported as results.
+- **Execution mode:** all measurements use PyTorch **eager mode** with Hugging Face's standard implementations
+  (attention backend `sdpa` for every model) — no `torch.compile`, no CUDA graphs. Compiled/graph-captured
+  versions could be faster (fewer, fused kernels; less launch overhead) and are out of scope by decision.
+- **Deep profiling (Phase 9):** `scripts/profile_deep.py` (PyTorch Profiler per component + Nsight Systems
+  workload with NVTX labels) via `cluster/profile.sbatch`; `cluster/ncu_probe.sbatch` checks whether Nsight
+  Compute may read GPU counters. Profiled runs explain *where* time goes; latency numbers come only from the sweep.
 
 ---
 

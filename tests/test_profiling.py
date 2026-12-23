@@ -1,4 +1,7 @@
 """Phase 7 tests: the measurement harness on tiny dummy workloads (no big models)."""
+import os
+import subprocess
+import sys
 import time
 
 import pytest  # source: PyPI "pytest", version 9.2.0
@@ -67,13 +70,25 @@ def test_sections_disabled_outside_measure():
 
 
 def test_cpu_peak_memory_sees_allocation():
-    with PeakMemory("cpu", interval_s=0.001) as pm:
-        big = torch.ones(64 * 1024 * 1024 // 4 * 4, dtype=torch.float32)  # 256 MB
-        time.sleep(0.05)
-        del big
-    print(f"\nCPU peak increase: {pm.result['peak_increase_mb']:.0f} MB")
-    assert pm.result["mem_kind"] == "cpu_rss_sampled"
-    assert pm.result["peak_increase_mb"] > 150
+    """Run in a FRESH process: inside a long test session, memory freed by earlier tests stays in the
+    process (allocator caching) and a new allocation can reuse it without RSS growing - the sampled CPU
+    measurement would then under-report (seen: 41 MB instead of 256 MB). GPU runs use the exact CUDA allocator
+    counters instead, so this only affects CPU (correctness-only) numbers."""
+    code = (
+        "import time, torch\n"
+        "from profiling.memory import PeakMemory\n"
+        "with PeakMemory('cpu', interval_s=0.001) as pm:\n"
+        "    big = torch.ones(64 * 1024 * 1024, dtype=torch.float32)  # 256 MB\n"
+        "    time.sleep(0.05)\n"
+        "    del big\n"
+        "print(pm.result['mem_kind'], pm.result['peak_increase_mb'])\n"
+    )
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=root, timeout=300)
+    kind, inc = out.stdout.strip().split()[-2:]
+    print(f"\nCPU peak increase (fresh process): {float(inc):.0f} MB")
+    assert kind == "cpu_rss_sampled"
+    assert float(inc) > 150
 
 
 def test_module_bytes():

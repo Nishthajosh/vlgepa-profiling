@@ -21,4 +21,5 @@ export MKL_NUM_THREADS="$OMP_NUM_THREADS"
 export OPENBLAS_NUM_THREADS="$OMP_NUM_THREADS"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-0}"
 export TOKENIZERS_PARALLELISM=false
+export PYTHONUNBUFFERED=1        # print progress lines immediately (otherwise logs update in ~4 KB bursts)
 # CUDA_VISIBLE_DEVICES is set by SLURM to the allocated GPU and is deliberately left untouched.

@@ -22,6 +22,7 @@ from transformers import AutoTokenizer, LlamaForCausalLM  # source: PyPI "transf
 
 from models.common import MODELS
 from models.encoder import XEncoder
+from profiling.nvtx import region
 
 
 class GenerativeBaseline(nn.Module):
@@ -51,13 +52,25 @@ class GenerativeBaseline(nn.Module):
                 "visual_proj": sum(p.numel() for p in self.visual_proj.parameters())}
 
     def _section(self, name):
-        return self.timer.section(name) if self.timer is not None else contextlib.nullcontext()
+        """Timer section (if a timer is attached) + profiler labels (if enabled, see profiling/nvtx.py)."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(region(name))
+        if self.timer is not None:
+            stack.enter_context(self.timer.section(name))
+        return stack
 
     @torch.inference_mode()
     def forward(self, video: torch.Tensor, queries: list[str], max_new_tokens: int = 16) -> torch.Tensor:
         """video [B,T,3,256,256], Q queries -> generated ids [B*Q, max_new_tokens]."""
         with self._section("encoder"):
             visual = self.encoder(video)                                          # [B, N, 1024]
+        return self.generate_from_visual(visual, queries, max_new_tokens)
+
+    __call__ = forward
+
+    @torch.inference_mode()
+    def generate_from_visual(self, visual: torch.Tensor, queries: list[str], max_new_tokens: int = 16) -> torch.Tensor:
+        """visual tokens [B, N, 1024] -> generated ids [B*Q, max_new_tokens] (prefill + decode loop)."""
         with self._section("llm_generate"):
             B, Q = visual.shape[0], len(queries)
             tok = self.tokenizer(queries, return_tensors="pt", padding=True).to(self.device)
@@ -71,5 +84,3 @@ class GenerativeBaseline(nn.Module):
                                    min_new_tokens=max_new_tokens, do_sample=False,
                                    pad_token_id=self.tokenizer.pad_token_id)
             return out[:, -max_new_tokens:]
-
-    __call__ = forward

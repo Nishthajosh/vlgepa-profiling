@@ -37,6 +37,7 @@ from models.decoder import YDecoder
 from models.encoder import XEncoder
 from models.predictor import Predictor
 from models.y_encoder import YEncoder
+from profiling.nvtx import region
 
 
 class VLJEPAPipeline:
@@ -86,7 +87,12 @@ class VLJEPAPipeline:
         return self._decoder
 
     def _section(self, name):
-        return self.timer.section(name) if self.timer is not None else contextlib.nullcontext()
+        """Timer section (if a timer is attached) + profiler labels (if enabled, see profiling/nvtx.py)."""
+        stack = contextlib.ExitStack()
+        stack.enter_context(region(name))
+        if self.timer is not None:
+            stack.enter_context(self.timer.section(name))
+        return stack
 
     # ---- stages --------------------------------------------------------------
     def encode(self, video: torch.Tensor) -> torch.Tensor:
@@ -97,10 +103,11 @@ class VLJEPAPipeline:
         """visual [B,N,1024], Q queries (same for every video) -> [B, Q, 1536]."""
         B, Q = visual.shape[0], len(queries)
         with self._section("predictor"):
-            tok = self.predictor.tokenize(queries)                       # [Q, L]
-            ids = tok["input_ids"].repeat(B, 1)                          # [B*Q, L]
-            mask = tok["attention_mask"].repeat(B, 1)
-            vis = visual.repeat_interleave(Q, dim=0)                     # [B*Q, N, 1024]
+            with region("predictor.tokenize"):
+                tok = self.predictor.tokenize(queries)                   # [Q, L]
+                ids = tok["input_ids"].repeat(B, 1)                      # [B*Q, L]
+                mask = tok["attention_mask"].repeat(B, 1)
+                vis = visual.repeat_interleave(Q, dim=0)                 # [B*Q, N, 1024]
             return self.predictor(vis, ids, mask).view(B, Q, -1)
 
     def decode(self, emb: torch.Tensor, max_new_tokens: int) -> torch.Tensor:
