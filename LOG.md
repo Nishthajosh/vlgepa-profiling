@@ -401,3 +401,13 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
   one, so tables are built in ordinary memory (warm-up only, never timed); tables marked static-address on CUDA;
   `rope_cache` raises if a table would be built while compiling. New CPU test for the wrapper; GPU test now does
   5 replays and checks the tables are unchanged. CPU: 6 passed, 3 GPU-only skipped.
+
+### Phase 12.5 — compiled-generation diagnostic (code, 2026-12-23)
+- v2 sweep (job 8017) finished: 158 configurations, 140 ok / 18 OOM (same OOM shapes as v1). Rows 143-144 measured
+  while job 8022 was alive on the same node (other GPU) -> flagged, excluded from the main analysis.
+- Finding to explain: compiled generation is slower than eager for the baseline, and the compiled VL-JEPA decoder is
+  fast (45-57 ms) only for 1 video per call (~223 ms otherwise). Hypothesis: one model per group sees many shapes;
+  dynamo recompile_limit = 8 is hit and it silently falls back to eager while the static-cache overhead remains.
+- Added `scripts/diagnose_compile.py` (strategies eager_ref / shared (+8 filler shapes) / fresh / shared_limit64,
+  latency + dynamo counters + recompile-limit hits), `cluster/diag_compile.sbatch` (TORCH_LOGS recompiles,
+  graph_breaks, cudagraphs), `tests/test_diagnose_compile.py` (5 passed). Encoder stays eager in all runs.
