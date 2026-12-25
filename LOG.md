@@ -447,3 +447,10 @@ Also committed: Phase 10A analysis code + notebooks (paused, not yet executed), 
   and peak_allocated_mb per configuration clean; model stays loaded. Unit test in tests/test_runner.py.
 - `configs/experiments_v2b.yaml` (key_compiled + abl_static, 80 configs, same seed), `cluster/sweep_v2b.sbatch`
   (-> results/raw/v2/sweep_v2b.csv). Tests: 18 passed, 3 GPU-only skipped.
+
+### CPU utilisation added to the sampler (2026-12-25)
+- `profiling/energy.py`: `CpuUsage` (OS CPU-time counters at window start/end, no polling), recorded by `GpuSampler` as
+  `sampled_cpu_cores_busy`, `sampled_cpu_util_frac`, `sampled_cpu_main_thread_frac`, `sampled_cpu_cores_available`.
+  Reason: sacct TotalCPU is 0 on this cluster (no CPU accounting), so job 8017 has no CPU numbers.
+- Caveat: synchronize() spin-waits, so a busy main thread is not evidence of a CPU bottleneck; use GPU idle time (nsys).
+- Not in job 8044 (started with the previous code). Tests: 15 passed, 4 GPU-only skipped.

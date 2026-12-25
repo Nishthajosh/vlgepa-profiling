@@ -12,6 +12,7 @@ energy of a single short call.
 Without an NVIDIA GPU (this laptop) the meter reports available=False and all values None -
 it never invents zeros.
 """
+import os
 import threading
 import time
 
@@ -123,6 +124,42 @@ class EnergyMeter:
         return False
 
 
+def cpus_available() -> int:
+    """CPU cores this process may use: its affinity mask (SLURM cgroup / taskset), else all logical cores."""
+    try:
+        return len(os.sched_getaffinity(0))          # Linux only
+    except AttributeError:                           # Windows laptop
+        return os.cpu_count() or 1
+
+
+class CpuUsage:
+    """CPU utilisation over a window, from the OS CPU-time counters read once at start and once at end
+    (no polling, so it does not disturb the measurement).
+
+    cpu_cores_busy        CPU time of ALL threads of this process / wall time (1.0 = one full core)
+    cpu_util_frac         cpu_cores_busy / cores available to the process (1.0 = every reserved core busy)
+    cpu_main_thread_frac  CPU time of the calling thread / wall time (Python thread that launches GPU kernels)
+    cpu_cores_available   cores available to the process
+
+    CAUTION: a busy main thread does NOT prove a CPU bottleneck. torch.cuda.synchronize() normally spin-waits, so
+    the thread also shows ~100 % while it only waits for the GPU. Use GPU idle time (nsys, Phase 9) for that claim.
+    Other processes/users are not included. Must be started and stopped from the same thread.
+    """
+    KEYS = ("cpu_cores_busy", "cpu_util_frac", "cpu_main_thread_frac", "cpu_cores_available")
+
+    def start(self):
+        self._t = (time.perf_counter(), time.process_time(), time.thread_time())
+
+    def stop(self) -> dict:
+        wall, proc, main = (b - a for a, b in zip(self._t, (time.perf_counter(), time.process_time(),
+                                                            time.thread_time())))
+        if wall <= 0:
+            return dict.fromkeys(self.KEYS)
+        n = cpus_available()
+        return {"cpu_cores_busy": proc / wall, "cpu_util_frac": proc / wall / n,
+                "cpu_main_thread_frac": main / wall, "cpu_cores_available": n}
+
+
 class GpuSampler:
     """Background sampling (default every 50 ms) of SM clock, power, temperature and the GPU's own clock-event
     ("throttle") reasons during the measured window (Phase 12 protocol v2).
@@ -130,11 +167,13 @@ class GpuSampler:
     Result keys: clk_min/mean/max_mhz, power_mean_w, temp_max_c, n_samples, and the fraction of samples in which
     the GPU reported: power cap (SW power cap), thermal slowdown (SW/HW thermal), HW slowdown/power brake, or
     user-locked clocks (applications/user-defined clocks = what `nvidia-smi -lgc` sets). None when no NVML GPU.
+    Also the CPU utilisation of the same window (class CpuUsage, keys cpu_*), available with or without a GPU.
     """
 
     def __init__(self, device_index: int = 0, interval_s: float = 0.05):
         self.interval_s = interval_s
         self.result: dict = {}
+        self._cpu = CpuUsage()
         self.available = False
         if pynvml is None:
             return
@@ -174,20 +213,27 @@ class GpuSampler:
             self._stop = threading.Event()
             self._thread = threading.Thread(target=self._loop, daemon=True)
             self._thread.start()
+        self._cpu.start()
         return self
 
     def __exit__(self, *exc):
+        cpu = self._cpu.stop()                       # before joining the sampling thread
+        self._gpu_result()
+        self.result.update(cpu)
+        return False
+
+    def _gpu_result(self):
         keys = ("clk_min_mhz", "clk_mean_mhz", "clk_max_mhz", "power_mean_w", "temp_max_c", "n_samples",
                 "frac_power_cap", "frac_thermal", "frac_hw_slowdown", "frac_clocks_locked")
         if not self.available:
             self.result = dict.fromkeys(keys)
-            return False
+            return
         self._stop.set()
         self._thread.join()
         s = self._samples
         if not s:
             self.result = dict.fromkeys(keys)
-            return False
+            return
         clk, pw, tmp, fl = zip(*s)
         fl = [f for f in fl if f is not None]
         frac = lambda k: (sum(f[k] for f in fl) / len(fl)) if fl else None
@@ -195,7 +241,6 @@ class GpuSampler:
                        "power_mean_w": sum(pw) / len(pw), "temp_max_c": max(tmp), "n_samples": len(s),
                        "frac_power_cap": frac("power_cap"), "frac_thermal": frac("thermal"),
                        "frac_hw_slowdown": frac("hw_slowdown"), "frac_clocks_locked": frac("clocks_locked")}
-        return False
 
 
 def gpu_info(device_index: int = 0) -> dict:

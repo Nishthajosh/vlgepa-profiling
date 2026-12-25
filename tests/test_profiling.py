@@ -145,3 +145,26 @@ def test_energy_on_gpu():
             a @ a
         torch.cuda.synchronize()
     assert em.available and em.result["energy_j"] > 0
+
+
+def test_sampler_records_cpu_utilisation_without_gpu():
+    """A spinning thread uses ~1 core, a sleeping one ~0; keys exist even when no NVML GPU is available."""
+    import time
+    from profiling.energy import CpuUsage, GpuSampler
+
+    def window(fn):
+        with GpuSampler(0) as sampler:
+            fn()
+        return sampler.result
+
+    def spin():
+        end = time.thread_time() + 0.5               # 0.5 s of CPU time, however busy the machine is
+        while time.thread_time() < end:
+            pass
+
+    busy, idle = window(spin), window(lambda: time.sleep(0.5))
+    for r in (busy, idle):
+        assert set(CpuUsage.KEYS) <= set(r) and "clk_mean_mhz" in r
+        assert abs(r["cpu_util_frac"] * r["cpu_cores_available"] - r["cpu_cores_busy"]) < 1e-9
+    assert idle["cpu_main_thread_frac"] < 0.2 < busy["cpu_main_thread_frac"] <= 1.1
+    assert busy["cpu_cores_busy"] >= busy["cpu_main_thread_frac"] - 0.1
